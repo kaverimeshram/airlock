@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import re
 from typing import Any
 
@@ -95,11 +96,15 @@ def is_placeholder(value: Any, original: Any = _MISSING) -> bool:
     if isinstance(value, bool):
         return False
     if isinstance(value, (int, float)):
-        if float(value) == 0.0:
+        fval = float(value)
+        if not math.isfinite(fval):
+            return True
+        if fval == 0.0:
             if (
                 original is not _MISSING
                 and isinstance(original, (int, float))
                 and not isinstance(original, bool)
+                and math.isfinite(float(original))
                 and float(original) == 0.0
             ):
                 return False

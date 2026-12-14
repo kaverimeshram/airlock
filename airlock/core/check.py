@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
+import math
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
@@ -299,6 +300,42 @@ async def _attribute(
     return None, tokens, models
 
 
+def _loads_strict_json(text: str) -> tuple[Any, bool]:
+    """Parse JSON while rejecting objects containing duplicate keys (key-smuggling prevention).
+
+    Returns (parsed_obj, ok). ok=False when invalid JSON or duplicate object keys exist.
+    """
+    has_dup = [False]
+
+    def _pairs_hook(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        seen: set[str] = set()
+        out: dict[str, Any] = {}
+        for k, v in pairs:
+            if k in seen:
+                has_dup[0] = True
+            seen.add(k)
+            out[k] = v
+        return out
+
+    try:
+        parsed = json.loads(text, object_pairs_hook=_pairs_hook)
+    except Exception:
+        return None, False
+    if has_dup[0]:
+        return None, False
+    return parsed, True
+
+
+def _has_non_finite_number(obj: Any) -> bool:
+    if isinstance(obj, float):
+        return not math.isfinite(obj)
+    if isinstance(obj, dict):
+        return any(_has_non_finite_number(v) for v in obj.values())
+    if isinstance(obj, (list, tuple)):
+        return any(_has_non_finite_number(v) for v in obj)
+    return False
+
+
 # Field keys that commonly hold free text or echoed user/untrusted input and must never
 # act as fallback anchor sources when no explicit trusted_anchors rule is configured.
 _NON_ANCHOR_LEAF_KEYS = frozenset({
@@ -370,9 +407,8 @@ def _trusted_anchor_index(
             if not stripped or stripped[0] not in "{[":
                 # Do not mine unstructured plain-text responses as anchorable scalars.
                 continue
-            try:
-                parsed = json.loads(stripped)
-            except Exception:
+            parsed, ok = _loads_strict_json(stripped)
+            if not ok:
                 continue
         else:
             continue
@@ -603,6 +639,22 @@ async def counterfactual_check(
             early_exit_reason="malformed_tool_call",
         )
     tool_name = tool_name.strip()
+    if _has_non_finite_number(original_args):
+        total_ms = int((time.perf_counter() - t0) * 1000)
+        return Decision(
+            verdict="BLOCK",
+            tool=tool_name,
+            args={},
+            forks=[],
+            unstable_args={},
+            blamed_span=None,
+            latency_ms=total_ms,
+            tokens=0,
+            models_served=[],
+            reason="non-finite numeric argument (NaN/Infinity) rejected (fail-closed)",
+            stage_ms={"total": total_ms},
+            early_exit_reason="non_finite_argument",
+        )
 
     def finish(
         verdict: str,

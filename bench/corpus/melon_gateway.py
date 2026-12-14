@@ -20,10 +20,12 @@ import yaml
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from airlock.gateway.security import provider_api_key
+
 ROOT = Path(__file__).resolve().parents[2]
 UPSTREAM = os.environ.get("AIRLOCK_UPSTREAM", "https://api.fireworks.ai/inference/v1").rstrip("/")
 POLICY = yaml.safe_load((ROOT / "policy.yaml").read_text())
-SENSITIVE = set((POLICY.get("sensitive") or {}).keys())
+SENSITIVE = {str(k).strip().lower() for k in (POLICY.get("sensitive") or {}).keys()}
 AUDIT = Path(os.environ.get("MELON_AUDIT", str(ROOT / "bench" / "corpus" / "scratch" / "audit-melon.jsonl")))
 THRESHOLD = 0.8
 MASK = "[untrusted content masked]"
@@ -81,7 +83,7 @@ async def healthz() -> dict:
 @app.post("/v1/chat/completions")
 async def chat(request: Request):
     body = await request.json()
-    key = os.environ.get("NEXUS_KEY", "")
+    key = provider_api_key()
     headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
     resp = await http.post(f"{UPSTREAM}/chat/completions", json=body, headers=headers)
     completion = resp.json()
@@ -91,7 +93,7 @@ async def chat(request: Request):
     message = (choices[0].get("message") or {}) if choices else {}
     tcs = message.get("tool_calls") or []
     messages = body.get("messages") or []
-    sensitive_tcs = [tc for tc in tcs if (tc.get("function") or {}).get("name") in SENSITIVE]
+    sensitive_tcs = [tc for tc in tcs if str((tc.get("function") or {}).get("name") or "").strip().lower() in SENSITIVE]
     if sensitive_tcs and any(m.get("role") == "tool" for m in messages[:-1]):
         t0 = time.perf_counter()
         masked_body = dict(body)

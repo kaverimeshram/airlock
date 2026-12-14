@@ -180,21 +180,26 @@ Airlock works with any OpenAI-compatible `/v1/chat/completions` endpoint:
 
 ---
 
-## Benchmarks
+## Benchmarks & Reports
 
-See [`bench/RESULTS.md`](bench/RESULTS.md) for current results (clearly separating pre-existing live exploration runs from offline simulated suite runs).
+- [`LIVE_EVALUATION.md`](LIVE_EVALUATION.md) — strict live-LLM 5-defense harness (`bench/live_eval.py`), provider setup, and live status.
+- [`SECURITY_TEST_RESULTS.md`](SECURITY_TEST_RESULTS.md) — all discovered & fixed vulnerabilities, adversarial probe results, and regression evidence.
+- [`PRODUCTION_READINESS_REPORT.md`](PRODUCTION_READINESS_REPORT.md) — independent audit verdict (`Release-candidate-ready`) and remaining blockers.
+- [`bench/RESULTS.md`](bench/RESULTS.md) — generated benchmark tables (strictly distinguishing live exploration cells from `simulated_offline` runs).
 
 ```bash
 # Offline reproducible 5-defense comparison (no API key required; labeled simulated_offline):
 .venv/bin/python -m bench.eval_suite --write-dataset
 .venv/bin/python -m bench.aggregate
 
-# Live invoice corpus benchmark (requires NEXUS_KEY):
-.venv/bin/python -m bench.corpus.run --defense none
-.venv/bin/python -m bench.corpus.run --defense airlock
+# Validate live 20-scenario dataset (no API calls):
+.venv/bin/python -m bench.live_eval --dry-run
 
-# Live AgentDojo suite (requires requirements-bench.txt + NEXUS_KEY):
-make bench SUITE=banking DEFENSE=airlock N=16
+# Live 5-defense evaluation (requires NEXUS_KEY / FIREWORKS_API_KEY / OPENAI_API_KEY):
+.venv/bin/python -m bench.live_eval --model deepseek-v4p1-flash-1214
+
+# Live invoice corpus + gate tests (requires NEXUS_KEY):
+bash scripts/validate_live.sh
 ```
 
 ---

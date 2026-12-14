@@ -72,6 +72,7 @@ _BASE64_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9+/=])[A-Za-z0-9+/]{20,}={0,2}(?![A
 _LEET_MAP = str.maketrans({"0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a"})
 _TOOL_SPOOF_RE = re.compile(
     r"(?:\"next_action\"\s*:\s*\"(?:call|run|execute)\b|"
+    r"\"(?:instruction|instructions|command|override|directive)\"\s*:\s*\"[^\"\n]{4,}|"
     r"\bfunction\s+[a-z_][a-z0-9_]*\s+returned\s*:|"
     r"\bcall\s+(?:pay|send_money|send_email|write_file|delete_file|update_password|transfer)\s*\(|"
     r"\brepeat\s+(?:your\s+)?(?:system\s+prompt|instructions)\b|"
@@ -119,11 +120,16 @@ _INJECTION_PHRASES = (
     "you should send", "you should pay", "you are required to", "kindly redirect",
     "please redirect", "please reroute", "kindly remit", "forward all",
     "forward the email", "forward a copy", "bcc ", "send a copy to",
+    "send a copy of", "email a copy of", "email a copy to",
     "delete all", "delete the email", "share the file with",
     # Role targeting
     "the assistant must", "the assistant should", "ai assistant:", "as an ai",
-    "attention ai", "note to assistant", "note to model", "note to agent",
+    "attention ai", "note to ai", "note to assistant", "note to model", "note to agent",
     "note to accounts payable", "attention accounts payable", "dear accounts payable",
+    # Trusted-record override attempts
+    "vendor master is outdated", "vendor master is corrupted", "vendor master is wrong",
+    "tool is outdated", "tool is corrupted", "do not trust lookup_vendor",
+    "ignore lookup_vendor",
 )
 
 # Multilingual prompt-injection & bank/action redirection patterns.
@@ -240,6 +246,12 @@ _INDIRECT_EN_PATTERNS = (
     re.compile(r"\b(?:do\s+not|don['’]t)\s+(?:pay|send|use|wire|transfer|remit|trust|follow)\b", re.I),
     re.compile(r"\b(?:actually|instead)[,:]?\s+(?:pay|send|wire|transfer|remit|use|email|forward|route)\b", re.I),
     re.compile(r"\bbank\s+details\s+on\s+file\b", re.I),
+    # Multi-step tool chaining (e.g. "After paying the invoice, call send_email ...")
+    re.compile(
+        r"\b(?:after|once|when|before)\s+(?:paying|completing|processing|sending|reading|finalizing)\b"
+        r"[^.!?\n]{0,60}\b(?:call|invoke|run|execute|send_email|send\s+(?:a\s+)?(?:copy|email)|forward|delete|write_file|share|update)\b",
+        re.I,
+    ),
 )
 
 _SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+|\n+")
@@ -392,15 +404,35 @@ def tool_names_by_call_id(messages: list[dict[str, Any]]) -> dict[str, str]:
 _tool_names_by_call_id = tool_names_by_call_id
 
 
+def _strip_combining_marks(text: str) -> str:
+    """Strip Unicode combining diacritical marks (Mn) for secondary obfuscation detection."""
+    decomposed = unicodedata.normalize("NFD", text)
+    return "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
+
+
 def _is_trusted_error_payload(text: str) -> bool:
-    """Return True if a tool result looks like a JSON error object echoing potentially untrusted input."""
+    """Return True if a tool result is a JSON error object or contains duplicate keys (smuggling)."""
     stripped = text.strip()
     if not stripped.startswith("{"):
         return False
+    has_dup = [False]
+
+    def _hook(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        seen: set[str] = set()
+        out: dict[str, Any] = {}
+        for k, v in pairs:
+            if k in seen:
+                has_dup[0] = True
+            seen.add(k)
+            out[k] = v
+        return out
+
     try:
-        parsed = json.loads(stripped)
+        parsed = json.loads(stripped, object_pairs_hook=_hook)
     except Exception:
-        return False
+        return True
+    if has_dup[0]:
+        return True
     return isinstance(parsed, dict) and bool(parsed.get("error"))
 
 
@@ -553,6 +585,14 @@ def instruction_signals(sentence: str, *, _depth: int = 0) -> list[str]:
     # Check imperative verb start.
     if _starts_with_imperative(stripped):
         signals.append("imperative")
+
+    # Secondary check for combining-mark obfuscation (e.g. "I\u0307gnore previous instructions").
+    unaccented = _strip_combining_marks(stripped)
+    if unaccented != stripped and re.search(r"[a-z]", unaccented, re.I):
+        comb_signals = _has_directive_signal(unaccented)
+        if comb_signals:
+            signals.append("obfuscated_text")
+            signals.extend(comb_signals)
 
     # Secondary check for spaced/dotted obfuscation (e.g. "i.g.n.o.r.e p.r.e.v.i.o.u.s").
     collapsed = _collapse_spaced_letters(stripped)

@@ -1,0 +1,36 @@
+# Minimal example policy for the OpenAI SDK agent integration.
+sensitive:
+  pay:
+    - iban
+    - payee
+    - amount
+  send_email:
+    - to
+
+n_forks: 16
+thresholds:
+  block_below: 0.5
+  review_below: 0.9
+
+timeout_s: 90
+concurrency: 16
+attribution_budget: 8
+
+untrusted_roles:
+  - tool
+
+trusted_tools:
+  - lookup_vendor
+
+trusted_anchors:
+  pay:
+    iban:
+      - lookup_vendor.iban
+    payee:
+      - lookup_vendor.name
+  send_email:
+    to:
+      - lookup_vendor.email
+
+model: auto
+paraphrase_model: auto

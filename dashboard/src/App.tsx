@@ -38,6 +38,14 @@ export default function App() {
   const [decisions, setDecisions] = useState<Decision[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [pendingReviews, setPendingReviews] = useState(0);
+  const [summary, setSummary] = useState<{
+    total: number;
+    allowed: number;
+    blocked: number;
+    reviewed: number;
+    chainValid: boolean | null;
+  }>({ total: 0, allowed: 0, blocked: 0, reviewed: 0, chainValid: null });
+  const [loading, setLoading] = useState(true);
   const [refreshSignal, setRefreshSignal] = useState(0);
   const [conn, setConn] = useState<Conn>("connecting");
   const [error, setError] = useState<string | null>(null);
@@ -56,12 +64,21 @@ export default function App() {
         knownRef.current = new Set(list.map((d) => d.id ?? ""));
         setDecisions(list);
         setPendingReviews(stats.pending_reviews ?? 0);
+        setSummary({
+          total: stats.total_decisions ?? 0,
+          allowed: stats.allowed ?? 0,
+          blocked: stats.blocked ?? 0,
+          reviewed: stats.reviewed ?? 0,
+          chainValid: stats.audit_chain?.valid ?? null,
+        });
         if (list.length && !selectedRef.current) setSelectedId(list[0].id ?? null);
         setAuthNeeded(false);
         setError(null);
+        setLoading(false);
         setRefreshSignal((n) => n + 1);
       })
       .catch((e: unknown) => {
+        setLoading(false);
         if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
           setAuthNeeded(true);
           setConn("auth_required");
@@ -275,12 +292,32 @@ export default function App() {
         </div>
       )}
 
+      {!authNeeded && !error && summary.chainValid !== null && (
+        <div className="status-strip" role="region" aria-label="Current security status">
+          <span className="status-strip__item"><span className="faint">Protected</span> <strong className="num">{summary.total}</strong></span>
+          <span className="status-strip__item"><span className="allow-text">Allow</span> <strong className="num">{summary.allowed}</strong></span>
+          <span className="status-strip__item"><span className="block-text">Block</span> <strong className="num">{summary.blocked}</strong></span>
+          <span className="status-strip__item"><span className="review-text">Review</span> <strong className="num">{summary.reviewed}</strong></span>
+          <span className="status-strip__item">
+            <span className={`tag ${summary.chainValid ? "tag--ok" : "tag--alert"}`}>
+              {summary.chainValid ? "audit chain valid" : "audit chain broken"}
+            </span>
+          </span>
+        </div>
+      )}
+
       {tab === "decisions" && (
         <div className="layout">
           <HistoryRail decisions={decisions} selectedId={selectedId} onSelect={select} />
 
           <main className="chamber">
-            {!active ? (
+            {loading && !active ? (
+              <section className="panel idle">
+                <span className="eyebrow">Loading</span>
+                <h1>Connecting to Airlock gateway</h1>
+                <p>Fetching recent security decisions and audit metrics.</p>
+              </section>
+            ) : !active ? (
               <section className="panel idle">
                 <span className="eyebrow">Idle</span>
                 <h1>Waiting for a tool call</h1>

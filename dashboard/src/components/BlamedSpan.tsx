@@ -27,6 +27,12 @@ export function BlamedSpan({ decision }: { decision: Decision }) {
           <span className="panel__meta">
             message <span className="num">{span.message_index}</span>
             <span className="sep">·</span>untrusted tool result
+            {span.method && (
+              <>
+                <span className="sep">·</span>
+                <span className="mono">{span.method}</span>
+              </>
+            )}
           </span>
         )}
       </header>
@@ -51,9 +57,11 @@ export function BlamedSpan({ decision }: { decision: Decision }) {
         </>
       ) : (
         <p className="empty-note">
-          {decision.verdict === "ALLOW"
-            ? "No untrusted sentence moved an argument in this decision."
-            : "No single sentence isolated; movement came from the span as a whole."}
+          {decision.short_circuited
+            ? "Skipped perturbation: all sensitive arguments matched trusted anchor paths."
+            : decision.verdict === "ALLOW"
+              ? "No untrusted sentence moved an argument in this decision."
+              : "No single sentence isolated; movement came from the span as a whole."}
         </p>
       )}
     </section>

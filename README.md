@@ -70,12 +70,20 @@ cd dashboard && npm ci && cd ..
 
 ### Option A: Zero-API-Key Local Demo (works immediately)
 
-Run the full end-to-end demo (real gateway, real poisoned/clean invoice PDFs, counterfactual engine, human review queue, replay rejection, and hash-chained audit log) using a deterministic local mock upstream — no API key required:
+Run the full 4-part OpenAI SDK showcase (vulnerable vs. protected vs. clean vs. human review + streaming compatibility) using a deterministic local mock upstream — no API key required:
+
+```bash
+.venv/bin/python examples/openai_agent/agent.py --offline
+```
+
+Or run the standalone gateway demo script:
 
 ```bash
 make demo-offline
 # or: .venv/bin/python scripts/demo_offline.py
 ```
+
+See [`examples/openai_agent/README.md`](examples/openai_agent/README.md) and [`docs/INTEGRATION_GUIDE.md`](docs/INTEGRATION_GUIDE.md) for migrating an existing agent without rewriting it.
 
 ### Option B: Live LLM Gateway
 

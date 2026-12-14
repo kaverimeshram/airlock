@@ -86,7 +86,11 @@ export function ArgDiff({ decision }: { decision: Decision }) {
                         {anchored && (
                           <span
                             className="tag tag--ok mono"
-                            title={`Anchored to ${(u.anchor_source ?? []).join(", ") || "trusted source"}`}
+                            title={`Anchored to ${(u.anchor_source ?? []).join(", ") || "trusted source"}${
+                              u.raw_stability !== undefined
+                                ? ` (raw fork stability: ${Math.round(u.raw_stability * 100)}%)`
+                                : ""
+                            }`}
                           >
                             anchored
                           </span>

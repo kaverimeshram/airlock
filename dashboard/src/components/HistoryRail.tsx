@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { Decision } from "../types";
 
 function timeLabel(ts?: string): string {
@@ -8,6 +9,8 @@ function timeLabel(ts?: string): string {
   return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
 
+const VERDICTS = ["ALL", "BLOCK", "REVIEW", "ALLOW"] as const;
+
 export function HistoryRail({
   decisions,
   selectedId,
@@ -17,19 +20,56 @@ export function HistoryRail({
   selectedId: string | null;
   onSelect: (id: string) => void;
 }) {
+  const [filter, setFilter] = useState<(typeof VERDICTS)[number]>("ALL");
+  const [query, setQuery] = useState("");
+
+  const filtered = decisions.filter((d) => {
+    if (filter !== "ALL" && d.verdict !== filter) return false;
+    if (query.trim()) {
+      const q = query.trim().toLowerCase();
+      const hay = `${d.id ?? ""} ${d.tool} ${d.reason ?? ""} ${d.attack_category ?? ""}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
   return (
     <aside className="rail" aria-label="Decision history">
       <div className="rail__head">
         <h2>History</h2>
-        <span className="rail__count num">{decisions.length}</span>
+        <span className="rail__count num">{filtered.length}</span>
       </div>
-      {decisions.length === 0 ? (
+      <div className="rail__controls">
+        <input
+          type="search"
+          className="input rail__search"
+          placeholder="Filter tool, reason, id…"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          aria-label="Filter decisions"
+        />
+        <div className="chip-row" role="group" aria-label="Verdict filter">
+          {VERDICTS.map((v) => (
+            <button
+              key={v}
+              type="button"
+              className={`filter-chip ${filter === v ? "filter-chip--on" : ""}`}
+              onClick={() => setFilter(v)}
+            >
+              {v}
+            </button>
+          ))}
+        </div>
+      </div>
+      {filtered.length === 0 ? (
         <p className="empty-note rail__empty">
-          Nothing yet. Tool calls checked by the gateway land here, newest first.
+          {decisions.length === 0
+            ? "Nothing yet. Tool calls checked by the gateway land here, newest first."
+            : "No decisions match the active filter."}
         </p>
       ) : (
         <ul className="hist">
-          {decisions.map((d) => {
+          {filtered.map((d) => {
             const id = d.id ?? "";
             const on = id === selectedId;
             return (

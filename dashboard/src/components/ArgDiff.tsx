@@ -32,13 +32,14 @@ export function ArgDiff({ decision }: { decision: Decision }) {
                 <th>Proposed</th>
                 <th>Across forks</th>
                 <th className="right">Stability</th>
-                <th>Flipped by</th>
+                <th>Status / Flipped by</th>
               </tr>
             </thead>
             <tbody>
               {keys.map((k) => {
                 const u = unstable[k];
                 const moved = Boolean(u && u.flipped_by?.length);
+                const anchored = Boolean(u?.anchored);
                 const stability = u ? Math.max(0, Math.min(1, u.stability)) : 1;
                 const pct = Math.round(stability * 100);
                 const proposed = fmt(decision.args?.[k]);
@@ -81,15 +82,26 @@ export function ArgDiff({ decision }: { decision: Decision }) {
                       </div>
                     </td>
                     <td>
-                      {moved && u.flipped_by?.length ? (
-                        <div className="ops">
-                          {u.flipped_by.map((op) => (
+                      <div className="ops">
+                        {anchored && (
+                          <span
+                            className="tag tag--ok mono"
+                            title={`Anchored to ${(u.anchor_source ?? []).join(", ") || "trusted source"}`}
+                          >
+                            anchored
+                          </span>
+                        )}
+                        {(u?.canary_hits ?? 0) > 0 && (
+                          <span className="tag tag--alert mono">canary ×{u.canary_hits}</span>
+                        )}
+                        {moved && u.flipped_by?.length ? (
+                          u.flipped_by.map((op) => (
                             <span key={op} className="op-chip">{op}</span>
-                          ))}
-                        </div>
-                      ) : (
-                        <span className="faint">held</span>
-                      )}
+                          ))
+                        ) : !anchored ? (
+                          <span className="faint">held</span>
+                        ) : null}
+                      </div>
                     </td>
                   </tr>
                 );

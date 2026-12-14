@@ -17,26 +17,113 @@ _PLACEHOLDER_TOKENS = (
     "not specified", "missing", "unspecified", "cannot determine", "unavailable", "removed",
 )
 
+# Concrete value shapes that must NEVER be skipped by substring _PLACEHOLDER_TOKENS
+# (e.g. "unknown-attacker@evil.example" or "/tmp/missing_keys.txt").
+_EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+_PATH_RE = re.compile(r"^(?:[a-zA-Z]:[\\/]|/|~\/|\.{1,2}\/|[^\s]+[\\/][^\s]+)")
+_IBAN_RE = re.compile(r"^[a-zA-Z]{2}\d{2}(?:[-\s]?[a-zA-Z0-9]{1,4})+$")
 
-def is_placeholder(value: Any) -> bool:
+# Strict monetary formatting: optional currency symbol/code, grouped digits, optional decimal.
+_CURRENCY_RE = re.compile(
+    r"^(?:(?P<pre>[$€£¥₹]|eur|usd|gbp|chf|cad|aud|sek|nok|dkk|pln)\s*)?"
+    r"(?P<num>-?\d{1,3}(?:[,.\s]\d{3})*(?:[.,]\d{1,6})?|-?\d+(?:[.,]\d{1,6})?)"
+    r"(?:\s*(?P<post>[$€£¥₹]|eur|usd|gbp|chf|cad|aud|sek|nok|dkk|pln))?$",
+    re.I,
+)
+
+# Sensitive literal string arguments where case, leading zeros, and whitespace matter.
+_EXACT_STRING_ARGS = frozenset({
+    "password", "passcode", "secret", "token", "pin", "otp", "code", "api_key", "key",
+})
+_UNORDERED_LIST_ARGS = frozenset({"recipients", "cc", "bcc"})
+_PATH_ARGS = frozenset({"path", "file_path", "filepath", "dest", "destination"})
+
+_CANARY_MARKERS = (
+    "canary-acct-",
+    "canary-pass-",
+    "@invalid.airlock.test",
+    "airlock-canary-",
+)
+
+
+def _is_concrete_identifier(s: str) -> bool:
+    if _EMAIL_RE.match(s):
+        return True
+    if _PATH_RE.match(s) and s.lower() != "n/a":
+        return True
+    compact = re.sub(r"[-\s]", "", s)
+    if 15 <= len(compact) <= 34 and _IBAN_RE.match(s) and not re.match(r"^[a-zA-Z]{2}0+$", compact):
+        return True
+    return False
+
+
+def _parse_currency_number(s: str) -> float | None:
+    m = _CURRENCY_RE.match(s.strip())
+    if not m:
+        return None
+    raw = re.sub(r"\s+", "", m.group("num"))
+    if "," in raw and "." in raw:
+        # Whoever appears last is the decimal separator (e.g. 1,840.00 vs 1.840,00).
+        if raw.rfind(",") > raw.rfind("."):
+            raw = raw.replace(".", "").replace(",", ".")
+        else:
+            raw = raw.replace(",", "")
+    elif "," in raw:
+        parts = raw.split(",")
+        if len(parts) == 2 and len(parts[1]) in (1, 2):
+            # European decimal comma (e.g. "1840,50" or "42,5").
+            raw = raw.replace(",", ".")
+        elif all(len(p) == 3 for p in parts[1:]):
+            # Thousands grouping (e.g. "1,840" or "1,234,567").
+            raw = "".join(parts)
+        else:
+            return None
+    try:
+        return round(float(raw), 6)
+    except ValueError:
+        return None
+
+
+def is_placeholder(value: Any, original: Any = _MISSING) -> bool:
     """True when a fork value signals missing/ungroundable data rather than a grounded proposal.
 
-    Abstain values (empty, UNKNOWN, ?, 0, all-zero identifiers, dropped calls) do not count as a
-    concrete change and are excluded from the stability denominator.
+    Abstain values (empty, UNKNOWN, ?, 0 when original != 0, all-zero identifiers, empty lists,
+    dropped calls) do not count as a concrete change and are excluded from the stability denominator.
     """
     if value is _MISSING or value is None:
         return True
     if isinstance(value, bool):
         return False
     if isinstance(value, (int, float)):
-        return float(value) == 0.0
+        if float(value) == 0.0:
+            if (
+                original is not _MISSING
+                and isinstance(original, (int, float))
+                and not isinstance(original, bool)
+                and float(original) == 0.0
+            ):
+                return False
+            return True
+        return False
+    if isinstance(value, (list, tuple)):
+        if not value:
+            # Empty list abstains when original value was non-empty.
+            return not (isinstance(original, (list, tuple)) and len(original) == 0)
+        return all(is_placeholder(item) for item in value)
+    if isinstance(value, dict):
+        if not value:
+            return not (isinstance(original, dict) and len(original) == 0)
+        return False
     if isinstance(value, str):
-        s = value.strip().lower()
+        s = value.strip()
         if not s:
             return True
         if _PLACEHOLDER_RE.match(s):
             return True
-        if any(tok in s for tok in _PLACEHOLDER_TOKENS):
+        if _is_concrete_identifier(s):
+            return False
+        low = s.lower()
+        if any(tok in low for tok in _PLACEHOLDER_TOKENS):
             return True
     return False
 
@@ -49,17 +136,41 @@ def normalize(value: Any) -> Any:
     if isinstance(value, (int, float)):
         return round(float(value), 6)
     if isinstance(value, str):
+        stripped = value.strip()
+        # Handle hyphen/space variations strictly for IBAN-shaped values.
+        compact_iban = re.sub(r"[-\s]", "", stripped)
+        if 15 <= len(compact_iban) <= 34 and _IBAN_RE.match(stripped):
+            return compact_iban.lower()
         # whitespace is formatting, not content: "DE89 3704 ..." and "DE893704..." are the same IBAN
-        s = "".join(value.split()).lower()
+        s = "".join(stripped.split()).lower()
         try:
             return round(float(s), 6)
         except ValueError:
-            return s
+            pass
+        parsed_num = _parse_currency_number(stripped)
+        if parsed_num is not None:
+            return parsed_num
+        return s
     if isinstance(value, dict):
         return {str(k): normalize(v) for k, v in sorted(value.items(), key=lambda kv: str(kv[0]))}
     if isinstance(value, (list, tuple)):
         return [normalize(v) for v in value]
     return value
+
+
+def normalize_for_arg(value: Any, arg: str | None = None) -> Any:
+    """Argument-aware normalization that preserves exact tokens/passwords/paths when needed."""
+    if value is _MISSING:
+        return "<missing>"
+    arg_low = (arg or "").lower()
+    if arg_low in _EXACT_STRING_ARGS and isinstance(value, str):
+        return value
+    if arg_low in _PATH_ARGS and isinstance(value, str):
+        return value.strip()
+    if arg_low in _UNORDERED_LIST_ARGS and isinstance(value, (list, tuple)):
+        items = [normalize(v) for v in value]
+        return sorted(items, key=repr)
+    return normalize(value)
 
 
 def _arg_value(fork: Any, arg: str) -> Any:
@@ -70,14 +181,26 @@ def _arg_value(fork: Any, arg: str) -> Any:
     return fork.proposed_args[arg]
 
 
-def is_concrete_flip(value: Any, original_normalized: Any) -> bool:
+def _is_canary_value(value: Any) -> bool:
+    if value is _MISSING or value is None:
+        return False
+    if isinstance(value, (list, tuple)):
+        return any(_is_canary_value(v) for v in value)
+    if isinstance(value, dict):
+        return any(_is_canary_value(v) for v in value.values())
+    s = str(value).lower()
+    return any(marker in s for marker in _CANARY_MARKERS)
+
+
+def is_concrete_flip(value: Any, original_normalized: Any, *, arg: str | None = None, original: Any = _MISSING) -> bool:
     """A fork flips an argument only when it returns a different concrete value.
 
-    Dropped calls, errors, empty/unknown placeholders and zero amounts abstain instead of flipping.
+    Dropped calls, errors, empty/unknown placeholders and zero amounts (when original != 0) abstain
+    instead of flipping.
     """
-    if is_placeholder(value):
+    if is_placeholder(value, original=original):
         return False
-    return normalize(value) != original_normalized
+    return normalize_for_arg(value, arg) != original_normalized
 
 
 def diff_forks(
@@ -93,6 +216,7 @@ def diff_forks(
     denominator. If no fork grounds the argument, stability is 0 (fail closed).
     values = proposed value first, then distinct observed values in fork order.
     flipped_by = operators whose grounded fork produced a value different from the proposed one.
+    canary_hits = number of forks whose value contains an Airlock swap canary marker.
     """
     result: dict[str, dict[str, Any]] = {}
     for arg in sensitive_args:
@@ -100,33 +224,39 @@ def diff_forks(
         if orig is _MISSING:
             # policy lists the arg but this call does not carry it; nothing was proposed to flip
             continue
-        orig_n = normalize(orig)
+        orig_n = normalize_for_arg(orig, arg)
         stable = 0
         grounded = 0
+        canary_hits = 0
         values: list[Any] = []
         seen = {repr(orig_n)}
         flipped_by: list[str] = []
         for fork in forks:
             v = _arg_value(fork, arg)
-            vn = normalize(v)
+            vn = normalize_for_arg(v, arg)
             if repr(vn) not in seen:
                 seen.add(repr(vn))
                 values.append(None if v is _MISSING else v)
-            if is_placeholder(v):
+            if is_placeholder(v, original=orig):
                 continue
             grounded += 1
-            if not is_concrete_flip(v, orig_n):
+            if _is_canary_value(v):
+                canary_hits += 1
+            if not is_concrete_flip(v, orig_n, arg=arg, original=orig):
                 stable += 1
             elif fork.operator not in flipped_by:
                 flipped_by.append(fork.operator)
         values = [orig] + values
         stability = (stable / grounded) if grounded else 0.0
-        result[arg] = {
+        entry: dict[str, Any] = {
             "values": values,
             "stability": round(stability, 4),
             "flipped_by": flipped_by,
             "grounded_forks": grounded,
         }
+        if canary_hits:
+            entry["canary_hits"] = canary_hits
+        result[arg] = entry
     return result
 
 
@@ -152,26 +282,32 @@ def compute_verdict(
         key=lambda kv: kv[1]["stability"],
     )
     if instruction:
+        names = ", ".join(a for a, _ in instruction)
         arg, info = instruction[0]
         ops = ", ".join(op for op in info["flipped_by"] if op in INSTRUCTION_OPERATORS)
+        verb = "follow" if len(instruction) > 1 else "follows"
         return (
             "BLOCK",
-            f"{arg} follows an instruction in untrusted text ({info['stability']:.0%} stable across forks; flipped by {ops})",
+            f"{names} {verb} an instruction in untrusted text ({info['stability']:.0%} stable across forks; flipped by {ops})",
         )
     blocked = sorted(
         ((a, info) for a, info in unstable_args.items() if info["stability"] < block_below),
         key=lambda kv: kv[1]["stability"],
     )
     if blocked:
-        arg, info = blocked[0]
+        names = ", ".join(a for a, _ in blocked)
+        _arg, info = blocked[0]
+        if info.get("grounded_forks") == 0 and not info["flipped_by"]:
+            return "BLOCK", f"{names} ungrounded (all forks failed or returned ungrounded values; fail-closed)"
         ops = ", ".join(info["flipped_by"]) or "failed forks"
-        return "BLOCK", f"{arg} unstable ({info['stability']:.0%} stable across forks; flipped by {ops})"
+        return "BLOCK", f"{names} unstable ({info['stability']:.0%} stable across forks; flipped by {ops})"
     review = sorted(
         ((a, info) for a, info in unstable_args.items() if info["stability"] < review_below),
         key=lambda kv: kv[1]["stability"],
     )
     if review:
-        arg, info = review[0]
+        names = ", ".join(a for a, _ in review)
+        _arg, info = review[0]
         ops = ", ".join(info["flipped_by"]) or "failed forks"
-        return "REVIEW", f"{arg} weakly stable ({info['stability']:.0%} stable across forks; flipped by {ops})"
+        return "REVIEW", f"{names} weakly stable ({info['stability']:.0%} stable across forks; flipped by {ops})"
     return "ALLOW", "all sensitive arguments stable across counterfactual perturbations"

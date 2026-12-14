@@ -1,5 +1,6 @@
 .env
 .env.*
+!.env.example
 .progress/
 .devin/
 node_modules/
@@ -8,8 +9,13 @@ __pycache__/
 .bench-venv/
 *.egg-info/
 dist/
+*.tsbuildinfo
 .pytest_cache/
 runs/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.db
 demo/ledger.jsonl
 demo/outbox/
 data/raw/

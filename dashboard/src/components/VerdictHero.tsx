@@ -29,6 +29,12 @@ function tsLabel(ts?: string): string {
   });
 }
 
+function fmtUsd(val?: number | null): string {
+  if (val === undefined || val === null || val === 0) return "$0.00";
+  if (val < 0.01) return `$${val.toFixed(5)}`;
+  return `$${val.toFixed(4)}`;
+}
+
 export function VerdictHero({
   decision,
   live,
@@ -49,6 +55,8 @@ export function VerdictHero({
   const verdict = live ? "RUNNING" : decision.verdict;
   const copy = COPY[decision.verdict];
   const models = decision.models_served ?? [];
+  const cost = decision.estimated_cost_usd ?? decision.cost ?? 0;
+  const stageEntries = Object.entries(decision.stage_ms ?? {}).filter(([k]) => k !== "total");
 
   return (
     <section className={`panel hero hero--${verdict.toLowerCase()}`} aria-live="polite">
@@ -63,6 +71,23 @@ export function VerdictHero({
         </div>
       </div>
 
+      {!live && (decision.attack_category || decision.early_exit_reason || decision.short_circuited) && (
+        <div className="badge-row">
+          {decision.attack_category && (
+            <span className="tag tag--alert mono">{decision.attack_category}</span>
+          )}
+          {decision.short_circuited && (
+            <span className="tag tag--ok mono">short-circuited (anchored)</span>
+          )}
+          {decision.early_exit_reason && !decision.short_circuited && (
+            <span className="tag mono">early exit: {decision.early_exit_reason}</span>
+          )}
+          {(decision.cache_hits ?? 0) > 0 && (
+            <span className="tag tag--ok mono">cache hits: {decision.cache_hits}</span>
+          )}
+        </div>
+      )}
+
       <p className="hero__reason">
         {live ? (
           <>
@@ -70,9 +95,7 @@ export function VerdictHero({
             <span className="num">{forksLanded}</span> of {totalForks} forks landed.
           </>
         ) : decision.reason ? (
-          <>
-            <strong>{decision.reason}</strong>
-          </>
+          <strong>{decision.reason}</strong>
         ) : (
           <>
             <strong>{copy.title}</strong> {copy.detail}
@@ -92,7 +115,7 @@ export function VerdictHero({
           <span className="eyebrow">Forks</span>
           <span className="stat__value num">
             {forksLanded}
-            <small> / {totalForks || "-"}</small>
+            <small> / {decision.forks_planned || totalForks || "-"}</small>
           </span>
         </div>
         <div className="stat">
@@ -111,9 +134,28 @@ export function VerdictHero({
         </div>
         <div className="stat">
           <span className="eyebrow">Tokens</span>
-          <span className="stat__value num">{live ? "…" : decision.tokens.toLocaleString()}</span>
+          <span className="stat__value num" title={`in: ${decision.prompt_tokens ?? 0} · out: ${decision.completion_tokens ?? 0}`}>
+            {live ? "…" : decision.tokens.toLocaleString()}
+          </span>
+        </div>
+        <div className="stat">
+          <span className="eyebrow">Est. cost</span>
+          <span className="stat__value num">{live ? "…" : fmtUsd(cost)}</span>
         </div>
       </div>
+
+      {!live && stageEntries.length > 0 && (
+        <div className="hero__models">
+          <span className="eyebrow">Stage latency</span>
+          <div className="models">
+            {stageEntries.map(([stage, ms]) => (
+              <span key={stage} className="model-chip mono">
+                {stage}: {ms}ms
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="hero__models">
         <span className="eyebrow">Models served</span>

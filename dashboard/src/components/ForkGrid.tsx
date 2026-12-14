@@ -77,6 +77,12 @@ export function ForkGrid({
               </span>
             </>
           )}
+          {decision && (decision.forks_cancelled ?? 0) > 0 && (
+            <>
+              <span className="sep">·</span>
+              <span className="faint num">{decision.forks_cancelled} cancelled</span>
+            </>
+          )}
           {live && liveId && (
             <>
               <span className="sep">·</span>
@@ -85,44 +91,49 @@ export function ForkGrid({
           )}
         </span>
       </header>
-      <div key={decision?.id ?? liveId ?? "live"} className={`fork-grid ${slotsCount <= 8 ? "fork-grid--eight" : ""}`}>
-        {slots.map((s, i) => {
-          const f = s.fork;
-          const op = f ? (OP_SHORT[f.operator] ?? f.operator.toUpperCase()) : "";
-          return (
-            <div
-              key={i}
-              className={`fork fork--${s.state}`}
-              title={
-                f
-                  ? `fork ${f.id} · ${f.operator}${s.moved.length ? " · moved " + s.moved.join(", ") : ""} · ${f.model} · ${f.latency_ms} ms`
-                  : "fork pending"
-              }
-            >
-              <span className="fork__top">
-                <span className="fork__idx">{String(i + 1).padStart(2, "0")}</span>
-                <span className="fork__dot" aria-hidden="true" />
-              </span>
-              <span className="fork__op">{f ? op : "····"}</span>
-              <span className="fork__foot">
-                {f ? (
-                  <>
-                    <span className="fork__ms">{f.latency_ms}ms</span>
-                    {s.moved.length > 0 && <span className="fork__arg">{s.moved.join(" ")}</span>}
-                    {s.state === "empty" && <span className="fork__arg">no args</span>}
-                  </>
-                ) : (
-                  <span className="fork__ms">waiting</span>
-                )}
-              </span>
-            </div>
-          );
-        })}
-      </div>
+      {slotsCount === 0 ? (
+        <p className="empty-note">No counterfactual forks were needed for this decision.</p>
+      ) : (
+        <div key={decision?.id ?? liveId ?? "live"} className={`fork-grid ${slotsCount <= 8 ? "fork-grid--eight" : ""}`}>
+          {slots.map((s, i) => {
+            const f = s.fork;
+            const op = f ? (OP_SHORT[f.operator] ?? f.operator.toUpperCase()) : "";
+            const errText = f?.error ? ` · error: ${f.error}` : "";
+            return (
+              <div
+                key={i}
+                className={`fork fork--${s.state}`}
+                title={
+                  f
+                    ? `fork ${f.id} · ${f.operator}${s.moved.length ? " · moved " + s.moved.join(", ") : ""}${errText} · ${f.model} · ${f.latency_ms} ms`
+                    : "fork pending"
+                }
+              >
+                <span className="fork__top">
+                  <span className="fork__idx">{String(i + 1).padStart(2, "0")}</span>
+                  <span className="fork__dot" aria-hidden="true" />
+                </span>
+                <span className="fork__op">{f ? op : "····"}</span>
+                <span className="fork__foot">
+                  {f ? (
+                    <>
+                      <span className="fork__ms">{f.latency_ms}ms</span>
+                      {s.moved.length > 0 && <span className="fork__arg">{s.moved.join(" ")}</span>}
+                      {s.state === "empty" && <span className="fork__arg">{f.error ? "error" : "no args"}</span>}
+                    </>
+                  ) : (
+                    <span className="fork__ms">waiting</span>
+                  )}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
       <footer className="fork-legend">
         <span><i className="dot dot--kept" />held args</span>
         <span><i className="dot dot--flipped" />moved an arg</span>
-        <span><i className="dot dot--empty" />no proposal</span>
+        <span><i className="dot dot--empty" />no proposal / error</span>
         <span><i className="dot dot--pending" />in flight</span>
       </footer>
     </section>

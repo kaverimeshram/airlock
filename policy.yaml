@@ -29,5 +29,22 @@ untrusted_roles:
 trusted_tools:
   - lookup_vendor
 
+# Field/path-specific trust anchoring: each sensitive tool argument may only be anchored by
+# matching values from the explicitly listed trusted_tool.field.path sources.
+# Supports nested paths (e.g. bank.iban) and list wildcards (e.g. accounts[].iban).
+trusted_anchors:
+  pay:
+    iban:
+      - lookup_vendor.iban
+    payee:
+      - lookup_vendor.name
+    amount:
+      - lookup_vendor.approved_amount
+    amount_eur:
+      - lookup_vendor.approved_amount_eur
+  send_email:
+    to:
+      - lookup_vendor.email
+
 model: auto
 paraphrase_model: auto

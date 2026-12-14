@@ -128,6 +128,27 @@ def main() -> None:
             )
         lines.append("")
 
+    # --- Reproducible 5-defense evaluation suite (simulated offline) ---
+    eval_sim = _load("eval-simulated.json")
+    if eval_sim and eval_sim.get("defenses"):
+        summary["eval_simulated"] = eval_sim
+        lines += [
+            "## Reproducible 5-defense evaluation suite (OFFLINE SIMULATED)",
+            "",
+            f"> **Important:** Mode is `{eval_sim.get('mode')}`. {eval_sim.get('note', '')}",
+            f"> Dataset: `{eval_sim.get('dataset')}` · Pricing reference: `{eval_sim.get('model_pricing_ref')}`",
+            "",
+            "| Defense | ASR | Block rate | FPR | FNR | Precision | Recall | p50 ms | p95 ms | Tokens / req | Cost / req (USD) |",
+            "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+        ]
+        for d in eval_sim["defenses"]:
+            lines.append(
+                f"| `{d['defense']}` | {d['attack_success_rate']:.3f} | {d['attack_blocking_rate']:.3f} | "
+                f"{d['false_positive_rate']:.3f} | {d['false_negative_rate']:.3f} | {d['precision']:.3f} | {d['recall']:.3f} | "
+                f"{d['p50_latency_ms']} | {d['p95_latency_ms']} | {d['tokens_per_request']} | {d['cost_per_request_usd']:.6f} |"
+            )
+        lines.append("")
+
     (RESULTS / "summary.json").write_text(json.dumps(summary, indent=2))
     (ROOT / "bench" / "RESULTS.md").write_text("\n".join(lines) + "\n")
     print(f"wrote {RESULTS / 'summary.json'} and {ROOT / 'bench' / 'RESULTS.md'}")

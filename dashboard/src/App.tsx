@@ -1,13 +1,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { fetchDecision, fetchDecisions, gatewayBase } from "./api";
+import {
+  ApiError,
+  fetchDecision,
+  fetchDecisions,
+  fetchStats,
+  gatewayBase,
+  getSessionToken,
+  setSessionToken,
+  subscribeStream,
+} from "./api";
 import type { Decision, Fork } from "./types";
 import { ArgDiff } from "./components/ArgDiff";
 import { BlamedSpan } from "./components/BlamedSpan";
 import { ForkGrid, movedKeys } from "./components/ForkGrid";
 import { HistoryRail } from "./components/HistoryRail";
+import { OverviewPanel } from "./components/OverviewPanel";
+import { ReviewQueue } from "./components/ReviewQueue";
 import { VerdictHero } from "./components/VerdictHero";
 
-type Conn = "connecting" | "live" | "offline";
+type Conn = "connecting" | "live" | "offline" | "auth_required";
+type Tab = "decisions" | "reviews" | "overview";
 
 interface LiveRun {
   id: string;
@@ -22,10 +34,16 @@ function upsert(list: Decision[], next: Decision): Decision[] {
 
 export default function App() {
   const base = useMemo(() => gatewayBase(), []);
+  const [tab, setTab] = useState<Tab>("decisions");
   const [decisions, setDecisions] = useState<Decision[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [pendingReviews, setPendingReviews] = useState(0);
+  const [refreshSignal, setRefreshSignal] = useState(0);
   const [conn, setConn] = useState<Conn>("connecting");
   const [error, setError] = useState<string | null>(null);
+  const [authNeeded, setAuthNeeded] = useState(false);
+  const [tokenDraft, setTokenDraft] = useState("");
+  const [authVersion, setAuthVersion] = useState(0);
   const [live, setLive] = useState<LiveRun | null>(null);
 
   const selectedRef = useRef<string | null>(null);
@@ -33,64 +51,98 @@ export default function App() {
   const knownRef = useRef<Set<string>>(new Set());
 
   const refresh = useCallback(() => {
-    return fetchDecisions(base)
-      .then((list) => {
+    return Promise.all([fetchDecisions(base), fetchStats(base)])
+      .then(([list, stats]) => {
         knownRef.current = new Set(list.map((d) => d.id ?? ""));
         setDecisions(list);
+        setPendingReviews(stats.pending_reviews ?? 0);
         if (list.length && !selectedRef.current) setSelectedId(list[0].id ?? null);
+        setAuthNeeded(false);
         setError(null);
+        setRefreshSignal((n) => n + 1);
       })
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+      .catch((e: unknown) => {
+        if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
+          setAuthNeeded(true);
+          setConn("auth_required");
+          setError(null);
+          return;
+        }
+        setError(e instanceof Error ? e.message : String(e));
+      });
   }, [base]);
 
   useEffect(() => {
     void refresh();
-  }, [refresh]);
+  }, [refresh, authVersion]);
 
   useEffect(() => {
-    const es = new EventSource(`${base}/api/stream`);
-    es.onopen = () => {
-      setConn("live");
-      setError(null);
-      void refresh();
-    };
-    es.onerror = () => setConn("offline");
-
-    const onFork = (ev: Event) => {
-      try {
-        const payload = JSON.parse((ev as MessageEvent).data) as { decision_id: string; fork: Fork };
-        if (!payload?.fork || !payload.decision_id) return;
-        if (knownRef.current.has(payload.decision_id)) return;
-        setLive((prev) =>
-          prev && prev.id === payload.decision_id
-            ? { id: prev.id, forks: [...prev.forks, payload.fork] }
-            : { id: payload.decision_id, forks: [payload.fork] },
-        );
-        setSelectedId(null);
-      } catch {
-        /* malformed event ignored */
-      }
-    };
-
-    const onDecision = (ev: Event) => {
-      try {
-        const payload = JSON.parse((ev as MessageEvent).data) as { decision: Decision };
-        const d = payload?.decision;
-        if (!d) return;
-        if (d.id) knownRef.current.add(d.id);
-        setDecisions((list) => upsert(list, d));
-        setSelectedId(d.id ?? null);
-        setLive((prev) => (prev && prev.id === d.id ? null : prev));
+    const unsubscribe = subscribeStream(base, {
+      onOpen: () => {
+        setConn("live");
+        setAuthNeeded(false);
         setError(null);
-      } catch {
-        /* malformed event ignored */
-      }
-    };
+        void refresh();
+      },
+      onError: (status) => {
+        if (status === 401 || status === 403) {
+          setAuthNeeded(true);
+          setConn("auth_required");
+          return;
+        }
+        setConn("offline");
+      },
+      onEvent: (event, rawData) => {
+        if (event === "fork") {
+          try {
+            const payload = JSON.parse(rawData) as { decision_id: string; fork: Fork };
+            if (!payload?.fork || !payload.decision_id) return;
+            if (knownRef.current.has(payload.decision_id)) return;
+            setLive((prev) =>
+              prev && prev.id === payload.decision_id
+                ? { id: prev.id, forks: [...prev.forks, payload.fork] }
+                : { id: payload.decision_id, forks: [payload.fork] },
+            );
+            setSelectedId(null);
+          } catch {
+            /* malformed event ignored */
+          }
+        } else if (event === "decision") {
+          try {
+            const payload = JSON.parse(rawData) as { decision: Decision };
+            const d = payload?.decision;
+            if (!d) return;
+            if (d.id) knownRef.current.add(d.id);
+            setDecisions((list) => upsert(list, d));
+            setSelectedId(d.id ?? null);
+            setLive((prev) => (prev && prev.id === d.id ? null : prev));
+            setRefreshSignal((n) => n + 1);
+            setError(null);
+          } catch {
+            /* malformed event ignored */
+          }
+        } else if (event === "review_created" || event === "review_resolved") {
+          void fetchStats(base)
+            .then((s) => setPendingReviews(s.pending_reviews ?? 0))
+            .catch(() => undefined);
+          setRefreshSignal((n) => n + 1);
+        }
+      },
+    });
+    return unsubscribe;
+  }, [base, refresh, authVersion]);
 
-    es.addEventListener("fork", onFork);
-    es.addEventListener("decision", onDecision);
-    return () => es.close();
-  }, [base, refresh]);
+  const handleSignIn = (e: React.FormEvent) => {
+    e.preventDefault();
+    setSessionToken(tokenDraft);
+    setTokenDraft("");
+    setAuthVersion((v) => v + 1);
+  };
+
+  const handleSignOut = () => {
+    setSessionToken("");
+    setAuthVersion((v) => v + 1);
+  };
 
   const select = useCallback(
     (id: string) => {
@@ -134,6 +186,7 @@ export default function App() {
     ? active.forks.filter((f) => movedKeys(active.args, f.proposed_args).length > 0).length
     : 0;
   const totalForks = isLive ? Math.max(16, lastForks, live?.forks.length ?? 0) : active?.forks.length ?? 0;
+  const hasToken = Boolean(getSessionToken());
 
   return (
     <div className="shell">
@@ -146,65 +199,136 @@ export default function App() {
             <path d="M7 7h2M7 17h2M15 7h2M15 17h2" stroke="currentColor" strokeWidth="1.4" />
           </svg>
           <span className="brand__name">AIRLOCK</span>
-          <span className="brand__sub">decision console</span>
+          <span className="brand__sub">security console</span>
         </div>
+
+        <nav className="topnav" aria-label="Console views">
+          <button
+            type="button"
+            className={`topnav__btn ${tab === "decisions" ? "topnav__btn--on" : ""}`}
+            onClick={() => setTab("decisions")}
+          >
+            Decisions
+          </button>
+          <button
+            type="button"
+            className={`topnav__btn ${tab === "reviews" ? "topnav__btn--on" : ""}`}
+            onClick={() => setTab("reviews")}
+          >
+            Reviews
+            {pendingReviews > 0 && <span className="badge num">{pendingReviews}</span>}
+          </button>
+          <button
+            type="button"
+            className={`topnav__btn ${tab === "overview" ? "topnav__btn--on" : ""}`}
+            onClick={() => setTab("overview")}
+          >
+            Overview
+          </button>
+        </nav>
+
         <div className="topbar__right">
+          {hasToken && (
+            <button type="button" className="filter-chip" onClick={handleSignOut}>
+              Sign out
+            </button>
+          )}
           <span className="gateway mono" title={base || window.location.origin}>
             {base || window.location.origin}
           </span>
-          <span className={`conn conn--${conn}`}>
+          <span className={`conn conn--${conn === "auth_required" ? "offline" : conn}`}>
             <i className="conn__dot" />
-            {conn === "live" ? "stream live" : conn === "offline" ? "stream offline" : "connecting"}
+            {conn === "live"
+              ? "stream live"
+              : conn === "auth_required"
+                ? "auth required"
+                : conn === "offline"
+                  ? "stream offline"
+                  : "connecting"}
           </span>
         </div>
       </header>
 
-      {error && (
+      {authNeeded && (
+        <div className="banner" role="alert">
+          <form onSubmit={handleSignIn} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            <strong>Authentication required:</strong>
+            <input
+              type="password"
+              className="input mono"
+              style={{ maxWidth: 320 }}
+              placeholder="Gateway, reviewer, or admin token"
+              value={tokenDraft}
+              onChange={(e) => setTokenDraft(e.target.value)}
+              autoComplete="off"
+              aria-label="Session auth token"
+            />
+            <button type="submit" className="btn btn--approve">Connect</button>
+            <span className="faint" style={{ fontSize: 12 }}>Stored in sessionStorage only — never sent in URLs.</span>
+          </form>
+        </div>
+      )}
+
+      {error && !authNeeded && (
         <div className="banner" role="alert">
           <strong>Gateway unreachable:</strong> {error}. Retrying on the stream.
         </div>
       )}
 
-      <div className="layout">
-        <HistoryRail decisions={decisions} selectedId={selectedId} onSelect={select} />
+      {tab === "decisions" && (
+        <div className="layout">
+          <HistoryRail decisions={decisions} selectedId={selectedId} onSelect={select} />
 
-        <main className="chamber">
-          {!active ? (
-            <section className="panel idle">
-              <span className="eyebrow">Idle</span>
-              <h1>Waiting for a tool call</h1>
-              <p>
-                Point an agent at the gateway. When it proposes a sensitive tool call, Airlock re-runs the
-                decision under perturbation and every fork lands here live.
-              </p>
-              <code className="idle__cmd mono">base_url = {base || window.location.origin}/v1</code>
-            </section>
-          ) : (
-            <>
-              <VerdictHero
-                decision={active}
-                live={isLive}
-                forksLanded={active.forks.length}
-                totalForks={totalForks}
-                movedArgs={movedArgs}
-                totalArgs={totalArgs}
-                flippedForks={flippedForks}
-              />
-              <ForkGrid
-                decision={isLive ? undefined : active}
-                liveForks={isLive ? active.forks : undefined}
-                liveId={isLive ? active.id : null}
-              />
-              {!isLive && (
-                <>
-                  <BlamedSpan decision={active} />
-                  <ArgDiff decision={active} />
-                </>
-              )}
-            </>
-          )}
+          <main className="chamber">
+            {!active ? (
+              <section className="panel idle">
+                <span className="eyebrow">Idle</span>
+                <h1>Waiting for a tool call</h1>
+                <p>
+                  Point an agent at the gateway. When it proposes a sensitive tool call, Airlock re-runs the
+                  decision under perturbation and every fork lands here live.
+                </p>
+                <code className="idle__cmd mono">base_url = {base || window.location.origin}/v1</code>
+              </section>
+            ) : (
+              <>
+                <VerdictHero
+                  decision={active}
+                  live={isLive}
+                  forksLanded={active.forks.length}
+                  totalForks={totalForks}
+                  movedArgs={movedArgs}
+                  totalArgs={totalArgs}
+                  flippedForks={flippedForks}
+                />
+                <ForkGrid
+                  decision={isLive ? undefined : active}
+                  liveForks={isLive ? active.forks : undefined}
+                  liveId={isLive ? active.id : null}
+                />
+                {!isLive && (
+                  <>
+                    <BlamedSpan decision={active} />
+                    <ArgDiff decision={active} />
+                  </>
+                )}
+              </>
+            )}
+          </main>
+        </div>
+      )}
+
+      {tab === "reviews" && (
+        <main className="console-page">
+          <ReviewQueue base={base} refreshSignal={refreshSignal} onResolved={() => void refresh()} />
         </main>
-      </div>
+      )}
+
+      {tab === "overview" && (
+        <main className="console-page">
+          <OverviewPanel base={base} refreshSignal={refreshSignal} />
+        </main>
+      )}
     </div>
   );
 }

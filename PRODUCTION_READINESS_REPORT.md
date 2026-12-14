@@ -133,8 +133,10 @@ Verified through real FastAPI HTTP requests via `httpx.ASGITransport` (in [test_
 | Check | Result | Notes |
 | --- | --- | --- |
 | Offline Python pytest suite | **64 passed, 2 deselected** (`6.06s`) | Includes `AUD-08` URL-token rejection, `/readyz`, reject lifecycle, and all security/perf/review suites |
-| Real loopback TCP SSE test (`test_sse_stream_emits_forks_then_decision`) | **1 passed** (`0.61s`) | Verified outside sandbox proxy with `NO_PROXY=127.0.0.1,localhost` (previously failed inside sandbox only due to proxy `400` / blocked loopback TCP) |
-| Combined Python verified total | **65 passed, 1 skipped/unrun** | Only `test_plain_chat_live` (and `tests/core/test_gate_live.py`) remain unrun due to missing `NEXUS_KEY` |
+| Real loopback TCP SSE + E2E demo (`test_sse_stream_emits_forks_then_decision`, `test_demo_offline.py`) | **2 passed** | Verified outside sandbox proxy with `NO_PROXY=127.0.0.1,localhost` |
+| Live background HTTP QA (`:8787` gateway + `:5173` built dashboard) | **Passed** | `/healthz` `200`, `/readyz` `200`, dashboard HTML `200`, live SSE `: connected`, authenticated review approval (`alice`), hash-chained audit `valid: true` |
+| Interactive Chrome DevTools QA | **Not executed (environment)** | Chrome remote debugging (`DevToolsActivePort`) not enabled in this environment |
+| Combined Python verified total | **66 passed, 1 skipped/unrun** | Only `test_plain_chat_live` (and `tests/core/test_gate_live.py`) remain unrun due to missing `NEXUS_KEY` |
 | `py_compile` (14 core/gateway/bench modules) | **Exit 0** | Clean syntax |
 | Independent adversarial probe | **17/20 attacks caught, 0/15 clean FPs** | Up from 9/20; 3 subtle social-eng misses rely on counterfactual forks |
 | `bench.eval_suite` + `bench.aggregate` | **Exit 0** | Generated `eval-simulated.json` & `RESULTS.md` (`simulated_offline`) |
@@ -142,6 +144,8 @@ Verified through real FastAPI HTTP requests via `httpx.ASGITransport` (in [test_
 | `docker-compose.yml` & `scripts/validate_live.sh` syntax | **Valid YAML / Valid bash** | `docker compose config --quiet` failed only due to sandbox `~/.docker/config.json` permission and older flag |
 | Linters (`ruff`, `mypy`, `pyright`, `flake8`) | **Not installed** | Unavailable in this environment |
 | Live LLM tests (`test_gate_live.py`, `test_plain_chat_live`) | **Not run** | Requires live `NEXUS_KEY` — run `bash scripts/validate_live.sh` once configured |
+
+See also [REAL_WORLD_EVALUATION.md](file://~/Downloads/airlock-main/REAL_WORLD_EVALUATION.md) for the live vs. simulated breakdown and reproducible `make demo-offline` results.
 
 ---
 

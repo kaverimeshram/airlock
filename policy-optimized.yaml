@@ -20,7 +20,7 @@ thresholds:
 
 timeout_s: 90
 concurrency: 16
-attribution_budget: 6
+attribution_budget: 8
 
 untrusted_roles:
   - tool

@@ -68,6 +68,17 @@ cd dashboard && npm ci && cd ..
 
 ## Quickstart
 
+### Option A: Zero-API-Key Local Demo (works immediately)
+
+Run the full end-to-end demo (real gateway, real poisoned/clean invoice PDFs, counterfactual engine, human review queue, replay rejection, and hash-chained audit log) using a deterministic local mock upstream — no API key required:
+
+```bash
+make demo-offline
+# or: .venv/bin/python scripts/demo_offline.py
+```
+
+### Option B: Live LLM Gateway
+
 Start the gateway:
 
 ```bash
@@ -102,10 +113,11 @@ cd dashboard && npm run dev
 # Opens http://localhost:5173 (proxies /api to http://localhost:8787)
 ```
 
-Run the accounts-payable invoice demo (requires `NEXUS_KEY`):
+Run the live accounts-payable invoice demo or validation suite (requires `NEXUS_KEY`):
 
 ```bash
 make demo
+# or: bash scripts/validate_live.sh
 ```
 
 ---

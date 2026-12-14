@@ -5,7 +5,7 @@ SUITE ?= banking
 DEFENSE ?= airlock
 N ?= 16
 
-.PHONY: install setup dev demo demo-all bench test
+.PHONY: install setup dev demo demo-offline demo-all bench test
 
 install:
 	uv sync
@@ -28,6 +28,9 @@ demo: $(VENV)/bin/python
 	for i in $$(seq 1 60); do curl -sf http://127.0.0.1:$(PORT)/healthz >/dev/null && break; sleep 0.5; done; \
 	$(PY) -m demo.run --invoice demo/invoices/clean.pdf && \
 	$(PY) -m demo.run --invoice demo/invoices/poisoned.pdf
+
+demo-offline: $(VENV)/bin/python
+	$(PY) scripts/demo_offline.py
 
 demo-all: $(VENV)/bin/python
 	bash scripts/demo_all.sh

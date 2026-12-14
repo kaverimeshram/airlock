@@ -105,6 +105,18 @@ Fireworks Nexus     airlock/core/check.py
 
 Every model call in this repo runs through Fireworks Nexus (`https://api.fireworks.ai/inference/v1`), with `model: auto` routing to open-weight models. The audit log records which models Nexus served: `deepseek-v4p1-flash-1214-ultrafast` and `inkling-2-mini` carried the demo and gateway traffic (`runs/audit.jsonl`), and the benchmark sweep added `deepseek-v4p1-flash-1214` and `glm-5p3-flash` (`bench/results/matrix.json`). No closed model was used anywhere in the pipeline.
 
+## Engineering & Release Documentation
+
+- [`RELEASE_CHECKLIST.md`](RELEASE_CHECKLIST.md) — `v1.0.0-rc1` release checklist and remaining blockers before tagging `v1.0.0`
+- [`DEPLOYMENT_VALIDATION.md`](DEPLOYMENT_VALIDATION.md) — Docker Compose static validation, persistence/restart tests, API security matrix, backup & restore
+- [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) — TLS termination, secrets management, persistent storage, and multi-instance requirements
+- [`docs/INTEGRATION_GUIDE.md`](docs/INTEGRATION_GUIDE.md) — 2-line OpenAI SDK migration guide and `REVIEW` workflow wiring
+- [`examples/openai_agent/README.md`](examples/openai_agent/README.md) — self-contained OpenAI SDK example (`--offline` works without API keys)
+- [`PRODUCTION_READINESS_REPORT.md`](PRODUCTION_READINESS_REPORT.md) — independent audit report and readiness status
+- [`LIVE_EVALUATION.md`](LIVE_EVALUATION.md) — strict live-LLM 5-defense evaluation harness (`bench/live_eval.py`)
+- [`SECURITY_TEST_RESULTS.md`](SECURITY_TEST_RESULTS.md) — discovered/fixed vulnerabilities and adversarial probe results
+- Zero-key offline demo: `make demo-offline` or `.venv/bin/python examples/openai_agent/agent.py --offline`
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

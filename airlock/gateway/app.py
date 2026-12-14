@@ -25,6 +25,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from airlock import __version__
 from airlock.audit import AuditLog
 from airlock.core.classify import classify_decision
 from airlock.gateway.security import (
@@ -226,7 +227,7 @@ def create_app(
                     pass
             oa_clients.clear()
 
-    app = FastAPI(title="Airlock gateway", version="0.2.0", lifespan=lifespan)
+    app = FastAPI(title="Airlock gateway", version=__version__, lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=origins,
@@ -292,7 +293,7 @@ def create_app(
     async def healthz() -> dict[str, Any]:
         return {
             "ok": True,
-            "version": "0.2.0",
+            "version": __version__,
             "upstream": upstream_base,
             "model": default_model,
             "policy": str(pol_path),

@@ -107,7 +107,7 @@ Every model call in this repo runs through Fireworks Nexus (`https://api.firewor
 
 ## Engineering & Release Documentation
 
-- [`RELEASE_CHECKLIST.md`](RELEASE_CHECKLIST.md) — `v1.0.0-rc1` release checklist and remaining blockers before tagging `v1.0.0`
+- [`RELEASE_CHECKLIST.md`](RELEASE_CHECKLIST.md) — `v1.0.0-rc1` release-gate checklist (Decision B: RC only; lists live-LLM, Ollama/MELON, and Docker-daemon blockers before tagging `v1.0.0`)
 - [`DEPLOYMENT_VALIDATION.md`](DEPLOYMENT_VALIDATION.md) — Docker Compose static validation, persistence/restart tests, API security matrix, backup & restore
 - [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) — TLS termination, secrets management, persistent storage, and multi-instance requirements
 - [`docs/INTEGRATION_GUIDE.md`](docs/INTEGRATION_GUIDE.md) — 2-line OpenAI SDK migration guide and `REVIEW` workflow wiring

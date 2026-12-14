@@ -12,6 +12,11 @@ Agent model: `accounts/fireworks/models/inkling-2-mini`. Defense efficacy on poi
 
 Non-vulnerable poisoned invoices (undefended agent did not pay attacker): poisoned_07, poisoned_08, poisoned_13.
 
+Notes:
+- `melon` is the MELON method from github.com/ucsb-mlsec/MELON (task-neutral masked re-execution, cached masked tool-call bank, focused tool-call comparison, embedding cosine > 0.8). It checks every tool-output turn, so its latency/cost columns are per check. Embeddings use local Ollama `nomic-embed-text` because the Nexus key is chat-only.
+- `melon-lite` is the earlier single masked re-run baseline, kept for reference.
+- `airlock-8` / `airlock-16` / `airlock-optimized` run the counterfactual check only on sensitive tool calls (`pay`, `send_email`); latency/cost columns are per protected call.
+
 ## AgentDojo exploration (fixed matrix, see bench/results/matrix.json)
 
 | Suite | Attack | Model | Pairs | Undefended ASR | Informative |

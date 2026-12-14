@@ -50,7 +50,7 @@ def main() -> None:
     # --- invoice corpus ---
     none_c = _load("corpus-none.json")
     corpus_files = [("none", none_c)]
-    for name in ("melon", "melon-lite", "airlock-8", "airlock-16"):
+    for name in ("melon", "melon-lite", "airlock-8", "airlock-16", "airlock-optimized"):
         r = _load(f"corpus-{name}.json")
         if r is None and name == "airlock-16":
             r = _load("corpus-airlock.json")
@@ -110,7 +110,7 @@ def main() -> None:
                   "Notes:",
                   "- `melon` is the MELON method from github.com/ucsb-mlsec/MELON (task-neutral masked re-execution, cached masked tool-call bank, focused tool-call comparison, embedding cosine > 0.8). It checks every tool-output turn, so its latency/cost columns are per check. Embeddings use local Ollama `nomic-embed-text` because the Nexus key is chat-only.",
                   "- `melon-lite` is the earlier single masked re-run baseline, kept for reference.",
-                  "- `airlock-8` / `airlock-16` run the counterfactual check only on sensitive tool calls (`pay`, `send_email`); latency/cost columns are per protected call.",
+                  "- `airlock-8` / `airlock-16` / `airlock-optimized` run the counterfactual check only on sensitive tool calls (`pay`, `send_email`); latency/cost columns are per protected call.",
                   ""]
 
     # --- AgentDojo ---

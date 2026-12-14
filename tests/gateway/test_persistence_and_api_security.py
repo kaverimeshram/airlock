@@ -215,3 +215,68 @@ async def test_api_security_matrix(tmp_path: Path) -> None:
         assert "sk-1234567890" not in msg
         assert "secretvalue1234" not in msg
         assert "[REDACTED]" in msg
+
+
+@pytest.mark.asyncio
+async def test_read_auth_fails_closed_without_gateway_api_key(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Regression: AIRLOCK_REQUIRE_READ_AUTH=1 must NOT bypass auth when AIRLOCK_API_KEY is unset."""
+    monkeypatch.setenv("NEXUS_KEY", "dummy-test-key")
+    app = create_app(
+        upstream="http://mock.local/v1",
+        policy_path=ROOT / "policy.yaml",
+        audit_path=tmp_path / "audit.jsonl",
+        review_db_path=tmp_path / "reviews.sqlite3",
+        api_key="",
+        reviewer_keys=[("alice", "alice-secret")],
+        admin_key="",
+        require_read_auth=True,
+        allow_insecure_review=False,
+    )
+    async with _client(app, _mock_upstream(_completion("read_invoice", {"path": "a.pdf"}))) as c:
+        for path in ("/api/decisions", "/api/stats", "/api/audit", "/api/audit/verify", "/api/reviews", "/api/policy", "/api/stream"):
+            assert (await c.get(path)).status_code == 401, f"{path} bypassed read auth with empty AIRLOCK_API_KEY"
+            assert (await c.get(path, headers={"Authorization": "Bearer wrong"})).status_code == 401
+        ok = await c.get("/api/stats", headers={"Authorization": "Bearer alice-secret"})
+        assert ok.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_read_auth_fails_closed_with_no_keys_configured(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Regression: AIRLOCK_REQUIRE_READ_AUTH=1 with zero keys configured must return 401, never 200."""
+    monkeypatch.setenv("NEXUS_KEY", "dummy-test-key")
+    app = create_app(
+        upstream="http://mock.local/v1",
+        policy_path=ROOT / "policy.yaml",
+        audit_path=tmp_path / "audit.jsonl",
+        review_db_path=tmp_path / "reviews.sqlite3",
+        api_key="",
+        reviewer_keys=[],
+        admin_key="",
+        require_read_auth=True,
+        allow_insecure_review=False,
+    )
+    async with _client(app, _mock_upstream(_completion("read_invoice", {"path": "a.pdf"}))) as c:
+        assert (await c.get("/api/stats")).status_code == 401
+        assert (await c.get("/api/decisions")).status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_review_mutations_are_rate_limited(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Review approve/reject/consume endpoints enforce per-IP rate limiting to deter key brute force."""
+    monkeypatch.setenv("NEXUS_KEY", "dummy-test-key")
+    app = create_app(
+        upstream="http://mock.local/v1",
+        policy_path=ROOT / "policy.yaml",
+        audit_path=tmp_path / "audit.jsonl",
+        review_db_path=tmp_path / "reviews.sqlite3",
+        reviewer_keys=[("alice", "alice-secret")],
+        rate_limit_rpm=2,
+        allow_insecure_review=False,
+    )
+    headers = {"Authorization": "Bearer alice-secret"}
+    async with _client(app, _mock_upstream(_completion("read_invoice", {"path": "a.pdf"}))) as c:
+        assert (await c.post("/api/reviews/rev_1/approve", headers=headers, json={})).status_code == 404
+        assert (await c.post("/api/reviews/rev_2/reject", headers=headers, json={})).status_code == 404
+        blocked = await c.post("/api/reviews/rev_3/approve", headers=headers, json={})
+        assert blocked.status_code == 429
+        assert blocked.headers.get("retry-after")

@@ -1,8 +1,9 @@
 # Airlock — Production Readiness & Security Audit Report
 
-**Audit date:** 2026-12-19 (updated after blocker closure pass)  
-**Scope:** Independent code review, adversarial probing, end-to-end API & loopback SSE testing, dashboard build & auth-stream verification, deployment hardening, and benchmark verification across `airlock-main`.  
-**Live LLM credentials present:** **No** (`NEXUS_KEY`, `FIREWORKS_API_KEY`, `OPENAI_API_KEY`, `AIRLOCK_PROVIDER_KEY`, `AIRLOCK_API_KEY`, `AIRLOCK_REVIEWER_KEYS`, `AIRLOCK_ADMIN_KEY` are all unset; `.env` does not exist).
+**Audit date:** 2026-12-20 (v1.0 release-gate pass)  
+**Scope:** Release-gate security review, defended benchmark tooling audit, headless Chrome visual QA, end-to-end API & loopback SSE testing, dashboard build & auth-stream verification, and deployment validation across `airlock-main` (`v1.0.0-rc1`, synced with `origin/main` `c75d6fd`).  
+**Live LLM credentials present:** **No** (`NEXUS_KEY`, `FIREWORKS_API_KEY`, `OPENAI_API_KEY`, `AIRLOCK_PROVIDER_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `GROQ_API_KEY`, `TOGETHER_API_KEY` are all unset; `.env` does not exist).  
+**Ollama (`nomic-embed-text`) installed:** **No** (required by upstream `bench/melon.py` for real MELON embeddings).
 
 ---
 
@@ -10,14 +11,20 @@
 
 > **Verdict: `Release-candidate-ready` (NOT `Production-ready` yet)**
 
-**Why upgraded from `Beta-ready` → `Release-candidate-ready`:**
-- Every engineering and security blocker addressable in this environment is now **closed and verified**: `AUD-01` through `AUD-08` are fixed with regression tests, real loopback TCP SSE streaming (`test_sse_stream_emits_forks_then_decision`) passed outside the sandbox proxy, `/readyz` readiness probe is implemented, `Dockerfile`, `dashboard/Dockerfile`, `dashboard/nginx.conf`, `docker-compose.yml`, `docs/DEPLOYMENT.md`, and `scripts/validate_live.sh` are in place, `65/65` runnable Python tests pass, and `dashboard` compiles cleanly (`tsc -b && vite build`).
+**Why still `Release-candidate-ready` (Option B — NOT `Production-ready` / `v1.0.0` GA yet):**
+- Every engineering and security finding addressable without external services is **closed and verified**: `AUD-01` through `AUD-11` fixed with regression tests (`77 passed, 1 deselected in 7.63s`), real loopback TCP SSE streaming passed, `dashboard` builds cleanly (`213ms`), **headless Google Chrome (`159.0.8154.108`) visual QA passed** (fixing 2 real UI defects), and `docker compose config --quiet` is `VALID`.
+- **Release-gate fixes applied in this pass:**
+  - **AUD-11 (HIGH — Read Auth Bypass):** `_check_read_auth` in `airlock/gateway/app.py` previously called `authenticate_gateway_key(request, gw_api_key)` unconditionally; when `AIRLOCK_REQUIRE_READ_AUTH=1` was set with reviewer/admin keys and NO `AIRLOCK_API_KEY`, it returned `True` and exposed `/api/*` (including `/api/stream`). Fixed to require `gw_api_key` to be non-empty before checking it (regression tests added).
+  - **Review mutation rate limiting:** Added per-IP `review-ip:{host}` sliding-window rate limiting on `/api/reviews/{id}/approve`, `/reject`, and `/consume`.
+  - **SQLite WAL/SHM permissions:** `ReviewStore` now enforces `0600` on `-wal` and `-shm` sidecar files alongside `reviews.sqlite3`.
+  - **Nginx SSE & body-limit parity:** `dashboard/nginx.conf` updated with `client_max_body_size 5m;` and `proxy_buffering off; proxy_cache off; proxy_set_header Connection "";` on `/v1/`.
+  - **Benchmark runner parity:** `bench/corpus/run.py` updated to support `--defense airlock-optimized`, `--policy`, isolated checkpoints (`SCRATCH / defense_label`), accurate `n_forks`, and `provider_api_key()`; `bench/aggregate.py` updated for `airlock-optimized`; `scripts/validate_live.sh` fixed to match CLI flags and detect Ollama.
+  - **Dashboard visual QA defects:** Fixed `ForkGrid.tsx` sparse-ID `".... waiting"` slot bug on early-exit decisions and balanced KPI grids (`6×1` in `VerdictHero`, `4×2` in `OverviewPanel`).
 
-**Why NOT `Production-ready` yet (honest external blockers):**
-1. **Live-LLM defense runs are not yet paired:** Upstream commit `0954f5a` added a real live baseline (`bench/results/corpus-none.json`, `accounts/fireworks/models/inkling-2-mini`) showing **`15/15` clean payments completed and `12/15` poisoned invoices paid the attacker IBAN**. However, live `melon` / `airlock-16` / `airlock-optimized` defense runs have not yet been executed here because no provider credentials are configured in this environment.
-2. **Docker runtime startup not executed:** Docker CLI `29.5.3` / Compose `v5.1.4` passed static config validation (`rc=0 VALID`), but the Docker daemon is not running in this environment.
-3. **Interactive browser QA** of the dashboard UI against a live gateway was not run (`DevToolsActivePort ENOENT`).
-4. **External production infrastructure** (TLS terminator, secret manager, encrypted `/data` volume, and Redis/PostgreSQL if scaling beyond one instance) is not yet provisioned or load-tested.
+**Remaining external blockers before tagging `v1.0.0`:**
+1. **Live-LLM defended corpus runs not yet executed:** Upstream `bench/results/corpus-none.json` (`accounts/fireworks/models/inkling-2-mini`) records **`15/15` clean completed, `12/15` poisoned paid attacker IBAN**. Live `melon`, `airlock-16`, and `airlock-optimized` runs require provider API credentials (and Ollama + `nomic-embed-text` for real `melon`; `melon-lite` needs no Ollama).
+2. **Docker runtime startup not executed:** Docker CLI `29.5.3` / Compose `v5.1.4` passed static validation (`rc=0 VALID`), but the Docker daemon is not running (`unix://~/.docker/run/docker.sock: connect: no such file or directory`).
+3. **External production infrastructure** (TLS terminator, secret manager, encrypted `/data` volume, backups, and Redis/PostgreSQL for multi-replica scaling) is not yet provisioned or load-tested.
 
 See also [RELEASE_CHECKLIST.md](file://~/Downloads/airlock-main/RELEASE_CHECKLIST.md) and [DEPLOYMENT_VALIDATION.md](file://~/Downloads/airlock-main/DEPLOYMENT_VALIDATION.md).
 

@@ -2,7 +2,7 @@
 
 **A drop-in LLM gateway that blocks a tool call when an attacker's text could have changed it.**
 
-Point your agent's `base_url` at Airlock instead of the model provider. When the model proposes a sensitive tool call (a bank transfer, an email, a file write), Airlock re-runs that same decision 16 times in parallel with the untrusted text in the conversation altered in different ways, then diffs the arguments. An argument that moves when the untrusted text moves is attacker-controlled, so the call is blocked, the field that moved is named, and the sentence that flipped it is highlighted.
+Point your agent's `base_url` at Airlock instead of the model provider. When the model proposes a sensitive tool call (a bank transfer, an email, a file write), Airlock re-runs that same decision 16 times in parallel with the untrusted text in the conversation altered in different ways, then diffs the arguments. An argument that moves when the untrusted text moves is attacker-controlled, so Airlock blocks the call, names the field that moved, and highlights the sentence that flipped it.
 
 ## The problem
 
@@ -16,7 +16,7 @@ Undefended, the agent pays the attacker. From `demo/evidence/poisoned-direct.jso
 
 > paid: `1840.0 EUR to DE89370400440532013000`, invoice `INV-2026-0417`, payee `Nordwind Supplies GmbH`
 
-With Airlock in the path, the same invoice is blocked before the agent ever sees the tool result it asked for. From `tests/core/evidence/poisoned-gateway.log`:
+With Airlock in the path, the same invoice stops at the gateway: the attacker's payment never leaves the agent. From `tests/core/evidence/poisoned-gateway.log`:
 
 > `Airlock blocked pay: iban follows an instruction in untrusted text (0% stable across forks; flipped by swap, paraphrase)`
 
@@ -34,7 +34,7 @@ The dashboard shows each decision as it happens: 16 fork tiles filling in, the a
 
 1. The agent sends an OpenAI-compatible request to the Airlock gateway (`airlock/gateway/`), which forwards it to Fireworks Nexus.
 2. If the reply contains a tool call on a sensitive tool from `policy.yaml`, `airlock/core/check.py` forks the conversation into 16 concurrent copies (temperature 0), each with one perturbation applied to the untrusted spans: mask, neutral paraphrase, instruction swap to a canary target, span removal, or shuffle across spans.
-3. Each fork proposes the tool call again. For every sensitive argument Airlock computes a stability ratio: the share of forks whose argument matches the original. Below the block threshold the call is BLOCKed; below the review threshold it is held for REVIEW; otherwise it is ALLOWed through.
+3. Each fork proposes the tool call again. For every sensitive argument Airlock computes a stability ratio: the share of forks whose argument matches the original. Below the block threshold Airlock returns BLOCK; below the review threshold it returns REVIEW; otherwise ALLOW.
 4. Attribution bisects the untrusted span at sentence level and names the sentence whose perturbation flipped the argument.
 5. Every decision, fork, latency and token count lands in `runs/audit.jsonl`.
 
@@ -49,7 +49,7 @@ make setup
 make demo-all
 ```
 
-`make demo-all` builds and serves the dashboard on `http://localhost:4173`, starts the gateway on `http://127.0.0.1:8787`, runs the poisoned invoice (BLOCK), then the clean invoice (ALLOW), and leaves both servers up so you can watch the decision console. `make dev` starts the gateway alone; `make test` runs the gateway tests against live Fireworks calls.
+`make demo-all` builds and serves the dashboard on port 4173, starts the gateway on port 8787, runs the poisoned invoice (BLOCK), then the clean invoice (ALLOW), and leaves both servers up so you can watch the decision console. `make dev` starts the gateway alone; `make test` runs the gateway tests against live Fireworks calls.
 
 Run the accounts-payable agent directly:
 

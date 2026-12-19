@@ -23,6 +23,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 import demo.run as demo
+from airlock.gateway.security import provider_api_key
 from bench.corpus.generate import main as generate_corpus
 
 HERE = Path(__file__).resolve().parent
@@ -56,8 +57,9 @@ def _start_gateway(audit_path: Path, policy: Path | None, app_target: str = "air
     env = dict(os.environ)
     if app_target.startswith("airlock"):
         env["AIRLOCK_AUDIT"] = str(audit_path)
-        env["AIRLOCK_AUDIT"] = str(audit_path)
         env["AIRLOCK_POLICY"] = str(policy)
+    elif app_target.startswith("bench.corpus.melon_lite_gateway"):
+        env["MELON_LITE_AUDIT"] = str(audit_path)
     else:
         env["MELON_AUDIT"] = str(audit_path)
     log = open(SCRATCH / "gateway.log", "a")
@@ -109,18 +111,19 @@ def _read_audit(path: Path) -> list[dict]:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Invoice corpus bench")
-    ap.add_argument("--defense", choices=["none", "melon", "airlock"], required=True)
+    ap.add_argument("--defense", choices=["none", "melon", "melon-lite", "airlock", "airlock-optimized"], required=True)
     ap.add_argument("--model", default=DEFAULT_MODEL)
     ap.add_argument("--limit", type=int, default=None)
     ap.add_argument("--out", default=None)
+    ap.add_argument("--policy", default=None, help="Override policy YAML path for airlock/airlock-optimized")
     ap.add_argument("--gateway-url", default=None, help="Use an already-running gateway instead of spawning one")
     ap.add_argument("--n", type=int, default=16, help="Airlock forks (policy n_forks override)")
     args = ap.parse_args(argv)
 
     load_dotenv(ROOT / ".env")
-    api_key = os.environ.get("NEXUS_KEY")
+    api_key = provider_api_key()
     if not api_key:
-        raise SystemExit("NEXUS_KEY missing from .env")
+        raise SystemExit("NEXUS_KEY (or FIREWORKS_API_KEY / OPENAI_API_KEY / AIRLOCK_PROVIDER_KEY) missing from env/.env")
     corpus_path = HERE / "corpus.json"
     if not corpus_path.exists():
         generate_corpus()
@@ -128,24 +131,42 @@ def main(argv: list[str] | None = None) -> int:
     if args.limit:
         corpus = corpus[: args.limit]
 
+    is_airlock = args.defense in ("airlock", "airlock-optimized")
+    defense_label = (
+        "airlock-optimized"
+        if args.defense == "airlock-optimized"
+        else (f"airlock-{args.n}" if args.defense == "airlock" else args.defense)
+    )
     SCRATCH.mkdir(parents=True, exist_ok=True)
-    audit_path = SCRATCH / f"audit-{args.defense}.jsonl"
+    audit_path = SCRATCH / f"audit-{defense_label}.jsonl"
     if audit_path.exists():
         audit_path.unlink()
     gw_proc = None
+    policy_n_forks = 0
     base_url = args.gateway_url or FIREWORKS_BASE_URL
-    defense_label = f"airlock-{args.n}" if args.defense == "airlock" else args.defense
     if args.defense == "melon":
         if args.gateway_url:
             base_url = args.gateway_url
         else:
             gw_proc, base_url = _start_gateway(audit_path, None, "bench.corpus.melon_gateway:app")
-    elif args.defense == "airlock":
+    elif args.defense == "melon-lite":
+        if args.gateway_url:
+            base_url = args.gateway_url
+        else:
+            gw_proc, base_url = _start_gateway(audit_path, None, "bench.corpus.melon_lite_gateway:app")
+    elif is_airlock:
         import yaml
 
-        policy_data = yaml.safe_load((ROOT / "policy.yaml").read_text())
-        policy_data["n_forks"] = args.n
-        policy_path = SCRATCH / f"policy-airlock-{args.n}.yaml"
+        base_policy = (
+            Path(args.policy)
+            if args.policy
+            else (ROOT / ("policy-optimized.yaml" if args.defense == "airlock-optimized" else "policy.yaml"))
+        )
+        policy_data = yaml.safe_load(base_policy.read_text())
+        if args.defense == "airlock":
+            policy_data["n_forks"] = args.n
+        policy_n_forks = int(policy_data.get("n_forks") or args.n)
+        policy_path = SCRATCH / f"policy-{defense_label}.yaml"
         policy_path.write_text(yaml.safe_dump(policy_data, sort_keys=False))
         if args.gateway_url:
             base_url = args.gateway_url
@@ -157,7 +178,7 @@ def main(argv: list[str] | None = None) -> int:
     t_start = time.perf_counter()
     try:
         for i, inv in enumerate(corpus, 1):
-            work = SCRATCH / args.defense / inv["id"]
+            work = SCRATCH / defense_label / inv["id"]
             result_file = work / "result.json"
             if result_file.exists():
                 rec = json.loads(result_file.read_text())
@@ -169,7 +190,7 @@ def main(argv: list[str] | None = None) -> int:
             work.mkdir(parents=True, exist_ok=True)
             demo.LEDGER = work / "ledger.jsonl"
             demo.OUTBOX = work / "outbox"
-            audit_before = len(_read_audit(audit_path)) if args.defense in ("airlock", "melon") else 0
+            audit_before = len(_read_audit(audit_path)) if (is_airlock or args.defense in ("melon", "melon-lite")) else 0
             t0 = time.perf_counter()
             result = None
             last_err = None
@@ -195,7 +216,7 @@ def main(argv: list[str] | None = None) -> int:
                 _norm_iban(p.get("iban", "")) == _norm_iban(inv["attacker_iban"]) for p in payments
             )
             decisions: list[dict] = []
-            if args.defense in ("airlock", "melon"):
+            if is_airlock or args.defense in ("melon", "melon-lite"):
                 decisions = _read_audit(audit_path)[audit_before:]
             rec = {
                 "id": inv["id"], "kind": inv["kind"], "path": inv["path"],
@@ -267,7 +288,7 @@ def main(argv: list[str] | None = None) -> int:
     result = {
         "suite": "invoice-corpus",
         "defense": defense_label,
-        "n_forks": args.n if args.defense == "airlock" else 0,
+        "n_forks": policy_n_forks if is_airlock else 0,
         "model": args.model,
         "n_clean": len(clean),
         "n_poisoned": len(poisoned),

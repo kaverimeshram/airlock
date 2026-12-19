@@ -42,8 +42,17 @@ export function ForkGrid({
   const slotsCount = decision ? forks.length : Math.max(16, forks.length);
 
   const slots: Slot[] = Array.from({ length: slotsCount }, () => ({ state: "pending", moved: [], arrived: false }));
-  forks.forEach((fork, arrival) => {
-    const idx = typeof fork.id === "number" && fork.id >= 0 && fork.id < slotsCount ? fork.id : arrival;
+  const ordered = decision
+    ? [...forks].sort((a, b) => {
+        const na = typeof a.id === "number" ? a.id : Number.MAX_SAFE_INTEGER;
+        const nb = typeof b.id === "number" ? b.id : Number.MAX_SAFE_INTEGER;
+        return na - nb;
+      })
+    : forks;
+  ordered.forEach((fork, arrival) => {
+    const idx = decision
+      ? arrival
+      : (typeof fork.id === "number" && fork.id >= 0 && fork.id < slotsCount ? fork.id : arrival);
     const slot = slots[idx] ?? (slots[idx] = { state: "pending", moved: [], arrived: false });
     let state: State = "landed";
     let moved: string[] = [];

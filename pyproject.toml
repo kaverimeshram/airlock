@@ -1,6 +1,6 @@
 [project]
 name = "airlock"
-version = "0.1.0"
+version = "1.0.0-rc1"
 description = "Drop-in LLM gateway that blocks attacker-controlled tool calls via counterfactual re-generation"
 requires-python = ">=3.11"
 dependencies = [

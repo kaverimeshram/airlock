@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Taste · Cloudflare Radar</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+  :root { --canvas: #0c0c0c; --canvas-ink: #8b8b8b; --canvas-ink-strong: #f5f5f5; --canvas-panel: rgba(34,34,34,.96); --canvas-line: rgba(255,255,255,.09); }
+  :root {
+    --taste-ground: #141414;
+    --taste-panel: #222222;
+    --taste-panel-2: #2a2a2a;
+    --taste-ink: #f5f5f5;
+    --taste-ink-soft: #a1a1a1;
+    --taste-ink-faint: #6e6e6e;
+    --taste-line: rgba(255, 255, 255, 0.09);
+    --taste-accent: #ff5e1f;
+    --taste-sans: "Inter", system-ui, sans-serif;
+    --taste-mono: "JetBrains Mono", ui-monospace, monospace;
+    --taste-radius: 8px;
+    --taste-radius-sm: 2px;
+    --taste-ease: cubic-bezier(0.23, 1, 0.32, 1);
+  }
+</style>
+<script src="canvas.js"></script>
+</head>
+<body>
+<!--
+TASTE · CLOUDFLARE RADAR
+Source:   https://radar.cloudflare.com/ (Worldwide Overview, signed-in-free public page) · measured 2026-12-19 via DOM getComputedStyle
+Feels:    dense, neutral, calm; near-black ground, one warm orange accent, numbers carry the hierarchy
+Rules:    - Ground oklch(.192 0 0) = #141414; panels white at 6% = #222; hairlines white at 9%; never pure black or pure white
+          - Ink #f5f5f5 primary, #a1a1a1 secondary, #6e6e6e labels; 13/18 is the default data size, 11/14 uppercase for eyebrows
+          - Headings Inter 500-600 at 24/32 and 36/40, tracking -0.02em; figures tabular-nums, never bold
+          - One accent #ff5e1f, reserved for the selected/active signal; everything else is grey
+          - Radius 8 on panels, 2 on data chips and inputs; hairline border, no drop shadows
+          - Motion: colour only on hover, 120ms ease-out; live numbers tick without layout movement
+Swaps:    Inter Variable → Inter (Google Fonts); JetBrains Mono → system ui-monospace fallback for code
+Avoid:    gradients, glows, neon status colours, rounded pill everything, large bold display type, centred prose
+-->
+
+<template id="palette" data-name="Palette · near-black ground, grey ink, one orange" data-w="640">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font: 13px/18px var(--taste-sans); }
+    .wrap { padding: 28px; }
+    .strip { display: flex; height: 120px; border-radius: var(--taste-radius); overflow: hidden; outline: 1px solid var(--taste-line); }
+    .keys { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 14px 16px; margin-top: 20px; }
+    .keys i { display: block; width: 14px; height: 14px; border-radius: 2px; margin-bottom: 8px; outline: 1px solid var(--taste-line); }
+    .role { color: var(--taste-ink-soft); font-size: 12px; }
+    .hex { font-family: var(--taste-mono, var(--taste-mono)); font-size: 12px; }
+  </style>
+  <div class="wrap">
+    <div class="strip">
+      <div style="flex:70;background:#141414"></div><div style="flex:12;background:#222222"></div><div style="flex:6;background:#2a2a2a"></div><div style="flex:5;background:#a1a1a1"></div><div style="flex:3;background:#ff5e1f"></div>
+    </div>
+    <div class="keys">
+      <div><i style="background:#141414"></i><span class="hex">#141414</span><div class="role">ground · page, 70%</div></div>
+      <div><i style="background:#222222"></i><span class="hex">#222222</span><div class="role">panel · white 6%, 12%</div></div>
+      <div><i style="background:#2a2a2a"></i><span class="hex">#2a2a2a</span><div class="role">raised · hover rows</div></div>
+      <div><i style="background:#a1a1a1"></i><span class="hex">#a1a1a1</span><div class="role">ink soft · labels</div></div>
+      <div><i style="background:#ff5e1f"></i><span class="hex">#ff5e1f</span><div class="role">accent · active signal</div></div>
+      <div><i style="background:#f5f5f5"></i><span class="hex">#f5f5f5</span><div class="role">ink · values, 3%</div></div>
+    </div>
+  </div>
+</template>
+
+<template id="fonts" data-name="Fonts · Inter, two weights" data-w="560">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font-family: var(--taste-sans); }
+    .card { padding: 28px; display: grid; grid-template-columns: auto 1fr; gap: 6px 28px; align-items: end; }
+    .aa { font-size: 120px; line-height: .8; letter-spacing: -0.04em; font-weight: 500; }
+    .set { font-size: 15px; line-height: 22px; color: var(--taste-ink-soft); word-break: break-all; }
+    .weights { grid-column: 1 / -1; margin-top: 22px; border-top: 1px solid var(--taste-line); }
+    .weights div { display: flex; justify-content: space-between; align-items: baseline; padding: 10px 0; border-bottom: 1px solid var(--taste-line); font-size: 22px; }
+    .weights span { font-size: 12px; font-weight: 400; color: var(--taste-ink-soft); }
+    .name { grid-column: 1 / -1; margin-top: 14px; font-size: 13px; color: var(--taste-ink-soft); }
+  </style>
+  <div class="card">
+    <div class="aa">Aa</div>
+    <div class="set">ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789</div>
+    <div class="weights">
+      <div style="font-weight:500">Worldwide overview <span>500 · headings, tabs, buttons</span></div>
+      <div style="font-weight:400">Traffic and attacks <span>400 · data, labels, body</span></div>
+    </div>
+    <div class="name">Inter Variable → Inter (Google Fonts). Mono: JetBrains Mono → ui-monospace.</div>
+  </div>
+</template>
+
+<template id="type-scale" data-name="Type scale · 36 display to 11 eyebrow" data-w="720">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font-family: var(--taste-sans); }
+    .row { display: grid; grid-template-columns: 1fr 220px; align-items: baseline; gap: 24px; padding: 14px 28px; border-top: 1px solid var(--taste-line); }
+    .row:first-child { border-top: 0; padding-top: 28px; }
+    .row:last-child { padding-bottom: 28px; }
+    .label { font-size: 12px; line-height: 16px; color: var(--taste-ink-soft); font-variant-numeric: tabular-nums; }
+  </style>
+  <div class="row"><span style="font: 500 36px/40px var(--taste-sans); letter-spacing: -0.02em">Worldwide overview</span><span class="label">title · 500 · 36/40 · −0.02em</span></div>
+  <div class="row"><span style="font: 500 24px/32px var(--taste-sans); letter-spacing: -0.02em">Traffic &amp; attacks</span><span class="label">heading · 500 · 24/32 · −0.02em</span></div>
+  <div class="row"><span style="font: 500 20px/28px var(--taste-sans); letter-spacing: -0.01em">Requests 84.2M</span><span class="label">stat · 500 · 20/28 · −0.01em</span></div>
+  <div class="row"><span style="font: 400 14px/20px var(--taste-sans); color: var(--taste-ink-soft)">Observed between 09:00 and 10:00 UTC.</span><span class="label">body · 400 · 14/20 · 0</span></div>
+  <div class="row"><span style="font: 400 13px/18px var(--taste-sans)">DNS · 41.6% of traffic</span><span class="label">data · 400 · 13/18 · 0</span></div>
+  <div class="row"><span style="font: 500 11px/14px var(--taste-sans); letter-spacing: 0.06em; color: var(--taste-ink-soft)">TOP LOCATIONS</span><span class="label">eyebrow · 500 · 11/14 · +0.06em</span></div>
+</template>
+
+<template id="signature" data-name="Signature · live traffic panel with ticking figures" data-w="960" data-h="380">
+  <style>
+    :host { display: block; height: 100%; background: var(--taste-ground); color: var(--taste-ink); font-family: var(--taste-sans); padding: 24px; box-sizing: border-box; }
+    .panel { height: 100%; box-sizing: border-box; background: var(--taste-panel); border: 1px solid var(--taste-line); border-radius: var(--taste-radius); padding: 20px 22px; display: grid; grid-template-rows: auto 1fr auto; gap: 16px; }
+    .head { display: flex; justify-content: space-between; align-items: baseline; }
+    .head h2 { margin: 0; font-size: 20px; line-height: 28px; font-weight: 500; letter-spacing: -0.01em; }
+    .live { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; letter-spacing: .06em; color: var(--taste-ink-soft); }
+    .live i { width: 6px; height: 6px; border-radius: 50%; background: var(--taste-accent); }
+    .big { display: flex; align-items: baseline; gap: 14px; }
+    .big b { font-size: 48px; line-height: 48px; font-weight: 500; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+    .big span { color: var(--taste-ink-soft); font-size: 13px; }
+    .bars { display: flex; align-items: flex-end; gap: 4px; height: 100%; min-height: 110px; }
+    .bars i { flex: 1; background: #3a3a3a; border-radius: 2px 2px 0 0; height: 40%; transition: height 600ms var(--taste-ease, var(--taste-ease)); }
+    .bars i.on { background: var(--taste-accent); }
+    .foot { display: flex; gap: 22px; font-size: 12px; color: var(--taste-ink-soft); border-top: 1px solid var(--taste-line); padding-top: 12px; }
+    .foot b { color: var(--taste-ink); font-weight: 500; font-variant-numeric: tabular-nums; margin-left: 6px; }
+    @media (prefers-reduced-motion: reduce) { .bars i { transition: none; } }
+  </style>
+  <div class="panel">
+    <div class="head"><h2>Requests by hour</h2><span class="live"><i></i>LIVE</span></div>
+    <div class="bars" aria-hidden="true">
+      <i style="height:34%"></i><i style="height:46%"></i><i style="height:41%"></i><i style="height:58%"></i><i style="height:52%"></i><i style="height:64%"></i><i style="height:71%"></i><i style="height:63%"></i><i style="height:77%"></i><i style="height:69%"></i><i style="height:84%"></i><i style="height:78%"></i><i style="height:90%"></i><i style="height:82%"></i><i style="height:95%"></i><i style="height:88%"></i><i style="height:74%"></i><i style="height:81%"></i><i style="height:93%"></i><i style="height:86%"></i><i style="height:79%"></i><i style="height:92%"></i><i style="height:97%"></i><i class="on" style="height:100%"></i>
+    </div>
+    <div class="foot"><span>Total<b>84.2M</b></span><span>DNS<b>41.6%</b></span><span>HTTP<b>28.9%</b></span><span>Change<b>+6.2%</b></span></div>
+  </div>
+</template>
+
+<template id="rows" data-name="Element · panel header and dense data rows" data-w="520">
+  <style>
+    :host { display: block; background: var(--taste-ground); font-family: var(--taste-sans); color: var(--taste-ink); padding: 24px; box-sizing: border-box; }
+    .panel { background: var(--taste-panel); border: 1px solid var(--taste-line); border-radius: var(--taste-radius); overflow: hidden; }
+    .head { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--taste-line); }
+    .head h3 { margin: 0; font-size: 13px; font-weight: 500; }
+    .head span { font-size: 11px; letter-spacing: .06em; color: var(--taste-ink-soft); }
+    .row { display: grid; grid-template-columns: 1fr auto auto; gap: 16px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--taste-line); font-size: 13px; transition: background-color 120ms var(--taste-ease); }
+    .row:last-child { border-bottom: 0; }
+    .row:hover { background: var(--taste-panel-2, var(--taste-panel-2)); }
+    .row .val { font-variant-numeric: tabular-nums; color: var(--taste-ink-soft); min-width: 72px; text-align: right; }
+    .row .tag { font-size: 11px; color: var(--taste-accent); letter-spacing: .04em; }
+    .row .mono { font-family: var(--taste-mono); font-size: 12px; }
+    @media (prefers-reduced-motion: reduce) { .row { transition: none; } }
+  </style>
+  <div class="panel">
+    <div class="head"><h3>Top autonomous systems</h3><span>LAST HOUR</span></div>
+    <div class="row"><span class="mono">AS13335</span><span class="tag">ACTIVE</span><span class="val">14.8%</span></div>
+    <div class="row"><span class="mono">AS15169</span><span></span><span class="val">9.1%</span></div>
+    <div class="row"><span class="mono">AS16509</span><span></span><span class="val">7.4%</span></div>
+    <div class="row"><span class="mono">AS24940</span><span></span><span class="val">3.2%</span></div>
+  </div>
+</template>
+
+<template id="status" data-name="Element · status pills and tab states" data-w="520">
+  <style>
+    :host { display: block; background: var(--taste-ground); font-family: var(--taste-sans); color: var(--taste-ink); padding: 24px; box-sizing: border-box; display: block; }
+    .grid { display: grid; grid-template-columns: repeat(3, auto); justify-content: start; gap: 12px 18px; align-items: center; }
+    .lbl { font-size: 11px; letter-spacing: .06em; color: var(--taste-ink-faint); }
+    .pill { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: var(--taste-radius-sm); background: var(--taste-panel); border: 1px solid var(--taste-line); font-size: 12px; color: var(--taste-ink); }
+    .pill i { width: 6px; height: 6px; border-radius: 50%; background: var(--taste-ink-soft); }
+    .pill.on { border-color: rgba(255,94,31,.5); color: #fff; }
+    .pill.on i { background: var(--taste-accent); }
+    .tabs { display: flex; gap: 2px; margin-top: 20px; border-bottom: 1px solid var(--taste-line); }
+    .tab { font: 500 13px/1 var(--taste-sans); padding: 10px 12px; color: var(--taste-ink-soft); border-bottom: 2px solid transparent; margin-bottom: -1px; cursor: pointer; background: none; border-left: 0; border-right: 0; border-top: 0; }
+    .tab:hover { color: var(--taste-ink); }
+    .tab.sel { color: var(--taste-ink); border-bottom-color: var(--taste-accent); }
+    .tab:focus-visible { outline: 2px solid var(--taste-accent); outline-offset: -2px; }
+  </style>
+  <div class="grid">
+    <span class="lbl">REST</span><span class="lbl">SELECTED</span><span class="lbl">FOCUS</span>
+    <span class="pill"><i></i>DNS</span><span class="pill on"><i></i>HTTP</span><span class="pill" style="outline:2px solid var(--taste-accent);outline-offset:1px"><i></i>BGP</span>
+  </div>
+  <div class="tabs">
+    <button class="tab sel" type="button">Traffic</button>
+    <button class="tab" type="button">Attacks</button>
+    <button class="tab" type="button">Quality</button>
+    <button class="tab" type="button">Rankings</button>
+  </div>
+</template>
+
+<template id="application" data-name="Application · an alert detail card in Radar's taste" data-w="560">
+  <style>
+    :host { display: block; background: var(--taste-ground); font-family: var(--taste-sans); color: var(--taste-ink); padding: 24px; box-sizing: border-box; }
+    .card { background: var(--taste-panel); border: 1px solid var(--taste-line); border-radius: var(--taste-radius); padding: 18px 20px; }
+    .top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+    .eyebrow { font-size: 11px; letter-spacing: .06em; color: var(--taste-ink-soft); }
+    .sev { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--taste-accent); }
+    .sev i { width: 6px; height: 6px; border-radius: 50%; background: var(--taste-accent); }
+    h3 { margin: 0 0 6px; font-size: 20px; line-height: 28px; font-weight: 500; letter-spacing: -0.01em; }
+    p { margin: 0 0 16px; font-size: 13px; line-height: 19px; color: var(--taste-ink-soft); }
+    .kv { display: grid; grid-template-columns: 120px 1fr; gap: 8px 16px; font-size: 13px; border-top: 1px solid var(--taste-line); padding-top: 14px; }
+    .kv dt { color: var(--taste-ink-soft); }
+    .kv dd { margin: 0; font-family: var(--taste-mono); font-size: 12px; }
+  </style>
+  <div class="card">
+    <div class="top"><span class="eyebrow">EDGE EVENT · 10:42 UTC</span><span class="sev"><i></i>ELEVATED</span></div>
+    <h3>HTTP traffic from AS24940</h3>
+    <p>Requests rose 38% above the hour baseline, concentrated in three origin paths.</p>
+    <dl class="kv">
+      <dt>Share of traffic</dt><dd>3.2% (+1.1)</dd>
+      <dt>Top path</dt><dd>/api/v1/checkout</dd>
+      <dt>Mitigation</dt><dd>rate-limit · 1200 rpm</dd>
+    </dl>
+  </div>
+</template>
+</body>
+</html>

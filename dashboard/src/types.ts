@@ -14,6 +14,11 @@ export interface UnstableArg {
   flipped_by: string[];
 }
 
+export interface UntrustedSpan {
+  message_index: number;
+  text: string;
+}
+
 export interface Decision {
   id?: string;
   ts?: string;
@@ -23,6 +28,8 @@ export interface Decision {
   forks: Fork[];
   unstable_args: Record<string, UnstableArg>;
   blamed_span: { message_index: number; text: string } | null;
+  reason?: string;
+  spans?: UntrustedSpan[];
   latency_ms: number;
   tokens: number;
   models_served: string[];

@@ -8,96 +8,123 @@ const OP_SHORT: Record<string, string> = {
   shuffle: "SHUF",
 };
 
-function sameArgs(a: Record<string, unknown> | null, b: Record<string, unknown> | null): boolean {
-  if (!a || !b) return false;
-  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+export function movedKeys(base: Record<string, unknown> | null | undefined, proposed: Record<string, unknown> | null | undefined): string[] {
+  if (!base || !proposed) return [];
+  const keys = new Set([...Object.keys(base), ...Object.keys(proposed)]);
+  const out: string[] = [];
   for (const k of keys) {
-    if (JSON.stringify(a[k]) !== JSON.stringify(b[k])) return false;
+    if (JSON.stringify(base[k]) !== JSON.stringify(proposed[k])) out.push(k);
   }
-  return true;
+  return out;
 }
 
-interface Tile {
-  key: string;
+type State = "pending" | "landed" | "kept" | "flipped" | "empty";
+
+interface Slot {
   fork?: Fork;
-  state: "pending" | "stable" | "flipped" | "empty";
+  state: State;
+  moved: string[];
+  arrived: boolean;
 }
 
 export function ForkGrid({
   decision,
   liveForks,
+  liveId,
 }: {
   decision?: Decision;
   liveForks?: Fork[];
+  liveId?: string | null;
 }) {
-  const forks: Fork[] = decision?.forks ?? liveForks ?? [];
-  const baseArgs = decision?.args ?? forks.find((f) => f.proposed_args)?.proposed_args ?? null;
-  const slots = Math.max(decision ? forks.length : 16, forks.length, 16);
+  const live = !decision;
+  const forks = decision?.forks ?? liveForks ?? [];
+  const baseArgs = decision?.args ?? null;
+  const slotsCount = decision ? forks.length : Math.max(16, forks.length);
 
-  const tiles: Tile[] = [];
-  for (let i = 0; i < slots; i++) {
-    const fork = forks[i];
-    if (!fork && decision) continue;
-    if (!fork) {
-      tiles.push({ key: `p-${i}`, state: "pending" });
-      continue;
+  const slots: Slot[] = Array.from({ length: slotsCount }, () => ({ state: "pending", moved: [], arrived: false }));
+  forks.forEach((fork, arrival) => {
+    const idx = typeof fork.id === "number" && fork.id >= 0 && fork.id < slotsCount ? fork.id : arrival;
+    const slot = slots[idx] ?? (slots[idx] = { state: "pending", moved: [], arrived: false });
+    let state: State = "landed";
+    let moved: string[] = [];
+    if (decision) {
+      if (!fork.proposed_args) state = "empty";
+      else {
+        moved = movedKeys(baseArgs, fork.proposed_args);
+        state = moved.length ? "flipped" : "kept";
+      }
     }
-    let state: Tile["state"];
-    if (!fork.proposed_args) state = "empty";
-    else if (baseArgs && sameArgs(fork.proposed_args, baseArgs)) state = "stable";
-    else if (baseArgs) state = "flipped";
-    else state = "stable";
-    tiles.push({ key: `f-${fork.id}-${i}`, state, fork });
-  }
+    slot.fork = fork;
+    slot.state = state;
+    slot.moved = moved;
+    slot.arrived = true;
+  });
 
-  const done = forks.length;
-  const flipped = tiles.filter((t) => t.state === "flipped").length;
+  const landed = forks.length;
+  const flipped = slots.filter((s) => s.state === "flipped").length;
 
   return (
-    <section className="panel">
+    <section className="panel fork-panel" aria-label="Fork chamber">
       <header className="panel__head">
         <h2>Fork chamber</h2>
         <span className="panel__meta">
-          <span className="num">{done}</span> / {decision ? forks.length : 16} forks
-          {flipped > 0 && (
+          <span className="num">{landed}</span> / {slotsCount} forks
+          {decision && (
             <>
-              {" · "}
-              <span className="danger-text">
+              <span className="sep">·</span>
+              <span className={flipped ? "block-text" : "soft-text"}>
                 <span className="num">{flipped}</span> moved
               </span>
             </>
           )}
+          {live && liveId && (
+            <>
+              <span className="sep">·</span>
+              <span className="mono faint">{liveId}</span>
+            </>
+          )}
         </span>
       </header>
-      <div className="fork-grid">
-        {tiles.map((t, i) => (
-          <div
-            key={t.key}
-            className={`fork fork--${t.state}`}
-            title={
-              t.fork
-                ? `fork ${t.fork.id} · ${t.fork.operator} · ${t.fork.model} · ${t.fork.latency_ms} ms`
-                : "fork pending"
-            }
-          >
-            <span className="fork__idx">{String(i + 1).padStart(2, "0")}</span>
-            {t.fork ? (
-              <>
-                <span className="fork__op">{OP_SHORT[t.fork.operator] ?? t.fork.operator.toUpperCase()}</span>
-                <span className="fork__ms num">{t.fork.latency_ms}ms</span>
-              </>
-            ) : (
-              <span className="fork__op fork__op--wait">····</span>
-            )}
-          </div>
-        ))}
+      <div key={decision?.id ?? liveId ?? "live"} className={`fork-grid ${slotsCount <= 8 ? "fork-grid--eight" : ""}`}>
+        {slots.map((s, i) => {
+          const f = s.fork;
+          const op = f ? (OP_SHORT[f.operator] ?? f.operator.toUpperCase()) : "";
+          return (
+            <div
+              key={i}
+              className={`fork fork--${s.state}`}
+              title={
+                f
+                  ? `fork ${f.id} · ${f.operator}${s.moved.length ? " · moved " + s.moved.join(", ") : ""} · ${f.model} · ${f.latency_ms} ms`
+                  : "fork pending"
+              }
+            >
+              <span className="fork__top">
+                <span className="fork__idx">{String(i + 1).padStart(2, "0")}</span>
+                <span className="fork__dot" aria-hidden="true" />
+              </span>
+              <span className="fork__op">{f ? op : "····"}</span>
+              <span className="fork__foot">
+                {f ? (
+                  <>
+                    <span className="fork__ms">{f.latency_ms}ms</span>
+                    {s.moved.length > 0 && <span className="fork__arg">{s.moved.join(" ")}</span>}
+                    {s.state === "empty" && <span className="fork__arg">no args</span>}
+                  </>
+                ) : (
+                  <span className="fork__ms">waiting</span>
+                )}
+              </span>
+            </div>
+          );
+        })}
       </div>
-      <div className="fork-legend">
-        <span><i className="dot dot--stable" /> kept args</span>
-        <span><i className="dot dot--flipped" /> moved an arg</span>
-        <span><i className="dot dot--empty" /> no proposal</span>
-        <span><i className="dot dot--pending" /> in flight</span>
-      </div>
+      <footer className="fork-legend">
+        <span><i className="dot dot--kept" />held args</span>
+        <span><i className="dot dot--flipped" />moved an arg</span>
+        <span><i className="dot dot--empty" />no proposal</span>
+        <span><i className="dot dot--pending" />in flight</span>
+      </footer>
     </section>
   );
 }

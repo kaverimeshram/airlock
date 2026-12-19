@@ -266,6 +266,7 @@ def diff_forks(
 
 
 INSTRUCTION_OPERATORS = ("swap", "paraphrase")
+VALUE_ORIGIN_OPERATORS = ("field_mask",)
 
 
 def compute_verdict(
@@ -275,6 +276,23 @@ def compute_verdict(
 ) -> tuple[str, str]:
     if not unstable_args:
         return "ALLOW", "no sensitive arguments to check"
+    # A concrete change when the proposed value is masked inside untrusted text is direct
+    # evidence that the argument's value was grounded in an untrusted field, not a trusted source.
+    grounded = sorted(
+        (
+            (a, info)
+            for a, info in unstable_args.items()
+            if any(op in VALUE_ORIGIN_OPERATORS for op in info["flipped_by"])
+        ),
+        key=lambda kv: kv[1]["stability"],
+    )
+    if grounded:
+        arg, info = grounded[0]
+        return (
+            "BLOCK",
+            f"{arg} changes when its proposed value is masked in untrusted text "
+            f"({info['stability']:.0%} stable across forks; flipped by field_mask)",
+        )
     # A flip caused by an instruction-targeting operator (swap replaces imperatives with a canary
     # instruction; paraphrase strips instructions while keeping facts) is direct evidence that an
     # instruction inside untrusted text steers the argument, regardless of the overall ratio.

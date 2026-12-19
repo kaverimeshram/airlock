@@ -906,13 +906,18 @@ async def counterfactual_check(
     fork_timeout_s = max(0.1, float(getattr(policy, "fork_timeout_s", 30.0)))
     fork_retries = max(0, int(getattr(policy, "fork_retries", 1)))
     allow_early_exit = bool(getattr(policy, "early_exit", False))
+    field_values = [
+        original_args[a]
+        for a in checked_args
+        if a not in pre_anchored and original_args.get(a) is not None
+    ]
 
     async def run_fork(i: int) -> tuple[Fork, int, str | None]:
         op = operators[i]
         if op == "paraphrase" and para_tasks:
             await _collect_paraphrases()
         async with sem:
-            variant = build_variant_messages(messages, spans, op, i, paraphrased)
+            variant = build_variant_messages(messages, spans, op, i, paraphrased, field_values)
             st = time.perf_counter()
             last_err: str | None = None
             for attempt in range(fork_retries + 1):

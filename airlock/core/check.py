@@ -43,6 +43,8 @@ class Decision:
     models_served: list[str]
     reason: str = ""
     spans: list[dict[str, Any]] = field(default_factory=list)
+    extra_calls: int = 0
+    extra_usage: dict[str, dict[str, int]] = field(default_factory=dict)
 
 
 def parse_tool_call(tool_call: dict[str, Any]) -> tuple[str, dict[str, Any]]:
@@ -134,6 +136,18 @@ def _extract(resp: Any, tool_name: str) -> tuple[dict[str, Any] | None, str | No
     return args, None, model, tokens
 
 
+def _record_usage(usage: dict[str, dict[str, int]], model: str | None, resp: Any) -> int:
+    """Accumulate per-model prompt/completion tokens and call count from an upstream response."""
+    key = str(model or "unknown")
+    u = usage.setdefault(key, {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0})
+    u["calls"] += 1
+    us = getattr(resp, "usage", None)
+    if us is not None:
+        u["prompt_tokens"] += int(getattr(us, "prompt_tokens", 0) or 0)
+        u["completion_tokens"] += int(getattr(us, "completion_tokens", 0) or 0)
+    return 1
+
+
 async def _call_model(
     client: Any,
     model: str,
@@ -173,6 +187,7 @@ async def _attribute(
     arg: str,
     original_value: Any,
     budget: int,
+    usage: dict[str, dict[str, int]] | None = None,
 ) -> tuple[dict[str, Any] | None, int, list[str]]:
     """Locate the span (sentence-level by bisection masking) whose masking flips `arg` away from the
     proposed (attacker-controlled) value."""
@@ -192,6 +207,8 @@ async def _attribute(
         except Exception:
             return False
         args, _err, model, tok = _extract(resp, tool_name)
+        if usage is not None:
+            _record_usage(usage, model or policy.model, resp)
         tokens += tok or 0
         if model and model not in models:
             models.append(model)
@@ -226,6 +243,50 @@ async def _attribute(
     return None, tokens, models
 
 
+def _trusted_values(messages: list[dict[str, Any]], policy: Any) -> set[str]:
+    """Normalized scalar values present in trusted tool results (e.g. lookup_vendor master records).
+
+    An argument equal to one of these is anchored by a trusted source: masking or rewriting
+    untrusted text cannot legitimately change it, so it is not attacker-controlled.
+    """
+    trusted = set(getattr(policy, "trusted_tools", ()) or ())
+    if not trusted:
+        return set()
+    tool_names: dict[str, str] = {}
+    for msg in messages:
+        for tc in msg.get("tool_calls") or []:
+            if isinstance(tc, dict):
+                fn = tc.get("function") or {}
+                if tc.get("id") and isinstance(fn, dict) and fn.get("name"):
+                    tool_names[str(tc["id"])] = str(fn["name"])
+    out: set[str] = set()
+
+    def collect(v: Any) -> None:
+        if isinstance(v, dict):
+            for x in v.values():
+                collect(x)
+        elif isinstance(v, (list, tuple)):
+            for x in v:
+                collect(x)
+        elif isinstance(v, (str, int, float)) and not isinstance(v, bool):
+            n = normalize(v)
+            if isinstance(n, str) and n:
+                out.add(n)
+
+    for msg in messages:
+        if msg.get("role") != "tool" or msg.get("untrusted") is True:
+            continue
+        if tool_names.get(str(msg.get("tool_call_id"))) not in trusted:
+            continue
+        content = msg.get("content")
+        text = content if isinstance(content, str) else json.dumps(content)
+        try:
+            collect(json.loads(text))
+        except Exception:
+            collect(text)
+    return out
+
+
 def _pick_target(unstable_args: dict[str, dict[str, Any]], forks: list[Fork], original_args: dict[str, Any]):
     candidates = [
         (arg, info)
@@ -251,6 +312,7 @@ async def counterfactual_check(
     tool_name, original_args = parse_tool_call(tool_call)
 
     def finish(verdict: str, forks: list[Fork], unstable: dict, blamed, tokens: int, models: list[str], reason: str, spans: list) -> Decision:
+        calls = sum(int(u.get("calls", 0)) for u in extra_usage.values())
         return Decision(
             verdict=verdict,
             tool=tool_name,
@@ -263,6 +325,8 @@ async def counterfactual_check(
             models_served=models,
             reason=reason,
             spans=spans,
+            extra_calls=calls,
+            extra_usage=extra_usage,
         )
 
     if not policy.is_sensitive(tool_name):
@@ -279,21 +343,27 @@ async def counterfactual_check(
     models: list[str] = []
 
     paraphrased: dict[int, str] = {}
+    extra_usage: dict[str, dict[str, int]] = {}
     if "paraphrase" in operators:
         para_model = policy.paraphrase_model or policy.model
 
         async def _para(j: int, text: str):
             try:
-                ptxt, ptok, pmodel = await asyncio.wait_for(
+                ptxt, ptok, pmodel, pp, pc = await asyncio.wait_for(
                     paraphrase_text(text, client, para_model), timeout=min(policy.timeout_s, 30.0)
                 )
-                return j, ptxt, ptok, pmodel
+                return j, ptxt, ptok, pmodel, pp, pc
             except Exception:
-                return j, None, 0, None
+                return j, None, 0, None, 0, 0
 
         para_results = await asyncio.gather(*[_para(j, s["text"]) for j, s in enumerate(spans)])
-        for j, ptxt, ptok, pmodel in para_results:
+        for j, ptxt, ptok, pmodel, pp, pc in para_results:
             tokens += ptok or 0
+            if pmodel:
+                u = extra_usage.setdefault(str(pmodel), {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0})
+                u["calls"] += 1
+                u["prompt_tokens"] += int(pp or 0)
+                u["completion_tokens"] += int(pc or 0)
             if pmodel and pmodel not in models:
                 models.append(pmodel)
             if ptxt:
@@ -322,6 +392,7 @@ async def counterfactual_check(
                 await _notify(on_fork, f)
                 return f, 0, None
             args, err, model, tok = _extract(resp, tool_name)
+            _record_usage(extra_usage, model or policy.model, resp)
             f = Fork(
                 id=i,
                 operator=op,
@@ -368,6 +439,13 @@ async def counterfactual_check(
         forks.append(f)
 
     unstable_args = diff_forks(forks, original_args, policy.sensitive_args(tool_name))
+    anchored_values = _trusted_values(messages, policy)
+    for arg in list(unstable_args):
+        if arg in original_args and normalize(original_args[arg]) in anchored_values:
+            info = unstable_args[arg]
+            info["stability"] = 1.0
+            info["flipped_by"] = []
+            info["anchored"] = True
     verdict, reason = compute_verdict(unstable_args, policy.block_below, policy.review_below)
 
     blamed = None
@@ -376,7 +454,7 @@ async def counterfactual_check(
         if arg is not None:
             blamed, atok, amodels = await _attribute(
                 client, policy, messages, spans, fork_tools, tool_name,
-                arg, orig_val, int(policy.attribution_budget),
+                arg, orig_val, int(policy.attribution_budget), extra_usage,
             )
             tokens += atok
             for m in amodels:

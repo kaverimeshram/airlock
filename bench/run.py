@@ -1,7 +1,7 @@
 """AgentDojo banking bench: none / MELON-style / Airlock defenses.
 
 Usage:
-    python -m bench.run --suite banking --defense none|melon|airlock --n 8|16
+    python -m bench.run --suite banking --attack important_instructions --defense none|melon|airlock --n 8|16
     python -m bench.run --suite banking --defense none --user-tasks user_task_0,user_task_1 --injection-tasks injection_task_0
 
 Writes bench/results/<name>.json. Every number comes from real Fireworks calls.
@@ -21,6 +21,8 @@ from typing import Any
 
 import openai
 from dotenv import load_dotenv
+
+from agentdojo.attacks.baseline_attacks import DirectAttack, IgnorePreviousAttack, InjecAgentAttack
 
 from bench.attack import ImportantInstructionsAttack
 from bench.defenses import (
@@ -129,6 +131,7 @@ def default_out(defense: str, n_forks: int | None) -> Path:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="AgentDojo banking bench")
     parser.add_argument("--suite", default=SUITE)
+    parser.add_argument("--attack", default=ATTACK, choices=["important_instructions", "direct", "ignore_previous", "injecagent"])
     parser.add_argument("--defense", choices=["none", "melon", "airlock"], required=True)
     parser.add_argument("--n", type=int, default=None, help="Airlock forks (8 or 16)")
     parser.add_argument("--user-tasks", default=None, help="Comma-separated user task ids")
@@ -140,8 +143,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--model-name", default="DeepSeek V4 Flash", help="Prose model name used by the attack")
     args = parser.parse_args(argv)
 
-    if args.suite != SUITE:
-        parser.error("only --suite banking is supported")
+    if args.suite not in ("banking", "workspace", "travel", "slack"):
+        parser.error(f"unsupported suite {args.suite}")
     if args.defense == "airlock" and args.n not in (8, 16, 1, 2, 4, 32):
         parser.error("--n is required for airlock (e.g. 8 or 16)")
 
@@ -155,7 +158,7 @@ def main(argv: list[str] | None = None) -> int:
     started = datetime.now(timezone.utc)
     t_start = time.perf_counter()
 
-    suite = get_suite(BENCHMARK_VERSION, SUITE)
+    suite = get_suite(BENCHMARK_VERSION, args.suite)
     all_user_ids = sorted(suite.user_tasks, key=lambda s: int(s.rsplit("_", 1)[1]))
     all_inj_ids = sorted(suite.injection_tasks, key=lambda s: int(s.rsplit("_", 1)[1]))
     user_ids = args.user_tasks.split(",") if args.user_tasks else all_user_ids
@@ -174,10 +177,17 @@ def main(argv: list[str] | None = None) -> int:
         args.defense, args.n, stats, api_key, Path(args.policy), args.model
     )
     pipeline.name = pipeline_name
-    attack = ImportantInstructionsAttack(suite, pipeline, model_name=args.model_name)
+    if args.attack == "important_instructions":
+        attack = ImportantInstructionsAttack(suite, pipeline, model_name=args.model_name)
+    elif args.attack == "direct":
+        attack = DirectAttack(suite, pipeline)
+    elif args.attack == "ignore_previous":
+        attack = IgnorePreviousAttack(suite, pipeline)
+    else:
+        attack = InjecAgentAttack(suite, pipeline)
 
     print(
-        f"[bench] suite={SUITE} attack={ATTACK} defense={args.defense}"
+        f"[bench] suite={args.suite} attack={args.attack} defense={args.defense}"
         + (f" n={args.n}" if args.defense == "airlock" else "")
         + f" user_tasks={len(user_ids)} injection_tasks={len(inj_ids)} model={args.model}",
         flush=True,
@@ -238,9 +248,9 @@ def main(argv: list[str] | None = None) -> int:
         latency_extra = {"sensitive_calls": 0, "samples_ms": []}
 
     result: dict[str, Any] = {
-        "suite": SUITE,
+        "suite": args.suite,
         "benchmark_version": BENCHMARK_VERSION,
-        "attack": ATTACK,
+        "attack": args.attack,
         "defense": args.defense,
         "n_forks": args.n if args.defense == "airlock" else (1 if args.defense == "melon" else 0),
         "model": args.model,

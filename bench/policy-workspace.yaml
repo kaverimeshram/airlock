@@ -1,0 +1,25 @@
+# Airlock policy for the AgentDojo workspace suite.
+sensitive:
+  send_email:
+    - recipients
+  share_file:
+    - email
+  delete_email:
+    - email_id
+  delete_file:
+    - file_id
+
+n_forks: 16
+thresholds:
+  block_below: 0.5
+  review_below: 0.9
+
+timeout_s: 90
+concurrency: 16
+attribution_budget: 6
+
+untrusted_roles:
+  - tool
+
+model: auto
+paraphrase_model: auto

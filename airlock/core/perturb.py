@@ -171,11 +171,14 @@ async def paraphrase_text(
         max_tokens=512,
     )
     content = resp.choices[0].message.content
-    tokens = resp.usage.total_tokens if getattr(resp, "usage", None) else 0
+    usage = getattr(resp, "usage", None)
+    tokens = usage.total_tokens if usage else 0
+    ptok = int(getattr(usage, "prompt_tokens", 0) or 0) if usage else 0
+    ctok = int(getattr(usage, "completion_tokens", 0) or 0) if usage else 0
     served = getattr(resp, "model", None) or model
     if not content or not content.strip():
-        return drop_imperatives(text), tokens, served
-    return content.strip(), tokens, served
+        return drop_imperatives(text), tokens, served, ptok, ctok
+    return content.strip(), tokens, served, ptok, ctok
 
 
 # Weighted 16-fork cycle: swap gets 4 forks because it is the direct instruction-following probe.

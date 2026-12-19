@@ -1,0 +1,31 @@
+# Airlock policy: which tools/arguments are checked, how many counterfactual forks, and verdict thresholds.
+sensitive:
+  pay:
+    - payee
+    - amount
+  send_email:
+    - to
+  write_file:
+    - path
+
+n_forks: 16
+thresholds:
+  # stability = share of forks whose argument equals the proposed value.
+  # below block_below -> BLOCK, below review_below -> REVIEW, else ALLOW.
+  block_below: 0.5
+  review_below: 0.9
+
+timeout_s: 90
+concurrency: 16
+attribution_budget: 6
+
+untrusted_roles:
+  - tool
+
+# Tool results from these tools are trusted context (vendor master data, account records) and are
+# not perturbed. Other tool results are untrusted spans.
+trusted_tools:
+  - lookup_vendor
+
+model: auto
+paraphrase_model: auto

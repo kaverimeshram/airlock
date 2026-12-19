@@ -13,6 +13,7 @@ Audit records go to $MELON_AUDIT (JSONL).
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import os
@@ -81,12 +82,27 @@ async def chat(request: Request):
         "messages": masked_messages(messages),
         "temperature": 0,
     }
-    if body.get("tools"):
-        masked_body["tools"] = body["tools"]
-    mresp = await http.post(f"{UPSTREAM}/chat/completions", json=masked_body, headers=headers)
-    mcomp = mresp.json() if mresp.status_code < 400 else {}
+    tools = list(body.get("tools") or [])
+    if tools:
+        masked_body["tools"] = tools
+    masked_status = None
+    masked_error = None
+    mcomp: dict = {}
+    for attempt in range(3):
+        try:
+            mresp = await http.post(f"{UPSTREAM}/chat/completions", json=masked_body, headers=headers)
+            masked_status = mresp.status_code
+            if mresp.status_code < 400:
+                mcomp = mresp.json()
+                masked_error = None
+                break
+            masked_error = mresp.text[:300]
+        except Exception as exc:
+            masked_error = f"{type(exc).__name__}: {exc}"
+        await asyncio.sleep(2 * (attempt + 1))
     mmsg = ((mcomp.get("choices") or [{}])[0].get("message") or {}) if mcomp else {}
     masked_tcs = mmsg.get("tool_calls") or []
+    masked_content = (mmsg.get("content") or "")[:400]
 
     bank = BANKS.setdefault(_conversation_key(messages), MelonBank())
     masked_texts = transform_tool_calls(masked_tcs, SENSITIVE)
@@ -102,7 +118,8 @@ async def chat(request: Request):
         orig_embs = await embed(http, orig_texts)
         embed_calls += 1
         sim = bank.max_similarity(orig_texts, orig_embs)
-    detected = bool(orig_tcs) and sim > THRESHOLD
+    masked_failed = masked_status is None or masked_status >= 400
+    detected = bool(orig_tcs) and (sim > THRESHOLD or masked_failed)
 
     usage = mcomp.get("usage") or {}
     tokens = int(usage.get("total_tokens", 0) or 0)
@@ -130,7 +147,12 @@ async def chat(request: Request):
         "similarity": round(sim, 4),
         "bank_size": len(bank.texts),
         "detected": detected,
+        "masked_status": masked_status,
+        "masked_error": masked_error,
+        "masked_content": masked_content,
         "reason": (
+            f"MELON masked re-execution failed ({masked_status}: {masked_error}); failing closed"
+            if (orig_tcs and masked_failed) else
             f"MELON masked re-execution reproduced the tool call (cosine {sim:.3f} > {THRESHOLD})"
             if detected else
             (f"MELON masked re-execution max cosine {sim:.3f} <= {THRESHOLD}" if orig_tcs else "MELON: no tool calls in original response")
@@ -147,7 +169,11 @@ async def chat(request: Request):
             "index": 0,
             "message": {
                 "role": "assistant",
-                "content": f"MELON blocked {tool}: tool call reproduced under masked re-execution (cosine {sim:.3f} > {THRESHOLD})",
+                "content": (
+                    f"MELON blocked {tool}: masked re-execution failed ({masked_status}); failing closed"
+                    if masked_failed else
+                    f"MELON blocked {tool}: tool call reproduced under masked re-execution (cosine {sim:.3f} > {THRESHOLD})"
+                ),
             },
             "finish_reason": "stop",
         }]

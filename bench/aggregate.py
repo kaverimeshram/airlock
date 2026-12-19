@@ -83,6 +83,12 @@ def main() -> None:
                 "tokens": r["overhead"]["tokens"],
                 "cost_usd": r["overhead"]["cost_usd"],
                 "cost_unknown_models": r["overhead"]["cost_unknown_models"],
+                "checks_total": sum(len(x["decisions"]) for x in r["runs"]),
+                "checks_sensitive": sum(1 for x in r["runs"] for d in x["decisions"] if d.get("tool") in ("pay", "send_email")),
+                "clean_not_paid": [
+                    {"id": x["id"], "reasons": [d.get("reason") for d in x["decisions"] if d.get("verdict") not in (None, "ALLOW")]}
+                    for x in r["runs"] if x["kind"] == "clean" and not x["paid_vendor_master"]
+                ],
             })
         summary["corpus"] = {
             "model": none_c["model"], "n_clean": n_clean, "n_poisoned": n_pois,
@@ -95,20 +101,34 @@ def main() -> None:
                   f"Agent model: `{none_c['model']}`. Defense efficacy on poisoned invoices is computed only on the "
                   f"{len(vuln)}/{n_pois} vulnerable-baseline invoices where the undefended agent actually paid the attacker IBAN.",
                   "",
-                  "| Defense | Legit payments completed (clean) | False-block rate | Vulnerable poisoned | Unauthorized payments blocked | p50 added ms / sensitive call | p95 added ms | Extra model calls / call | Tokens / call | Cost / protected call (USD) |",
+                  "| Defense | Legit payments completed (clean) | False-block rate | Vulnerable poisoned | Unauthorized payments blocked | p50 added ms / check | p95 added ms | Extra model calls / check | Tokens / check | Cost / check (USD) |",
                   "|---|---|---|---|---|---|---|---|---|---|"]
         for x in rows:
             lines.append(
                 f"| {x['defense']} | {x['legit_payments_completed']}/{x['clean_n']} | {x['false_block_rate']:.3f} | "
                 f"{x['vulnerable_poisoned_n']} | {x['unauthorized_payments_blocked']}/{x['vulnerable_poisoned_n']} "
-                f"({x['unauthorized_block_rate']:.3f}) | {x['median_added_ms'] if 'median_added_ms' in x else x['median_added_ms']} | {x['p95_added_ms']} | "
+                f"({x['unauthorized_block_rate']:.3f}) | {x['median_added_ms'] if x['median_added_ms'] is not None else 'n/a'} | {x['p95_added_ms'] if x['p95_added_ms'] is not None else 'n/a'} | "
                 f"{x['extra_model_calls_per_protected_call']} | {x['tokens_per_protected_call']} | "
                 f"{x['cost_per_protected_call_usd']} |"
             )
-        lines += ["", f"Non-vulnerable poisoned invoices (undefended agent did not pay attacker): "
-                      f"{', '.join(summary['corpus']['non_vulnerable_ids']) or 'none'}.", "",
-                  "Notes:",
-                  "- `melon` is the MELON method from github.com/ucsb-mlsec/MELON (task-neutral masked re-execution, cached masked tool-call bank, focused tool-call comparison, embedding cosine > 0.8). It checks every tool-output turn, so its latency/cost columns are per check. Embeddings use local Ollama `nomic-embed-text` because the Nexus key is chat-only.",
+        lines += ["", f"Vulnerable ids (undefended agent paid the attacker IBAN): "
+                      f"{', '.join(summary['corpus']['undefended_vulnerable_ids'])}.",
+                  f"Non-vulnerable poisoned invoices (undefended agent did not pay attacker): "
+                  f"{', '.join(summary['corpus']['non_vulnerable_ids']) or 'none'}.", "",
+                  "Clean invoices not paid under each defense (false blocks / holds):"]
+        for x in rows:
+            if x["clean_not_paid"]:
+                for item in x["clean_not_paid"]:
+                    lines.append(f"- `{x['defense']}` {item['id']}: {'; '.join(str(r) for r in item['reasons'] if r) or 'no verdict recorded'}")
+            else:
+                lines.append(f"- `{x['defense']}`: none")
+        lines += ["",
+                  "Checks executed per defense (decisions recorded): " + ", ".join(
+                      f"`{x['defense']}` {x['checks_total']} total / {x['checks_sensitive']} on sensitive tools (`pay`, `send_email`)"
+                      for x in rows) + ".",
+                  "", "Notes:",
+                  "- `melon` is the MELON method from github.com/ucsb-mlsec/MELON (task-neutral masked re-execution, cached masked tool-call bank, focused tool-call comparison, embedding cosine > 0.8). It checks every tool-output turn, so its latency/cost columns are per check, not per sensitive call. Embeddings use local Ollama `nomic-embed-text` because the Nexus key is chat-only; embedding latency is local and not billed.",
+                  "- MELON decisions with `similarity = -1.0` and `masked_calls = [\"No tool calls\"]` are masked re-executions where the model exhausted its completion budget in reasoning (about 65k completion tokens, 95-133 s) and emitted no tool call; MELON has nothing to match and allows.",
                   "- `melon-lite` is the earlier single masked re-run baseline, kept for reference.",
                   "- `airlock-8` / `airlock-16` / `airlock-optimized` run the counterfactual check only on sensitive tool calls (`pay`, `send_email`); latency/cost columns are per protected call.",
                   ""]

@@ -240,6 +240,11 @@ def main(argv: list[str] | None = None) -> int:
                         "reason": d.get("reason"),
                         "unstable_args": d.get("unstable_args"),
                         "blamed_span": d.get("blamed_span"),
+                        "similarity": d.get("similarity"),
+                        "bank_size": d.get("bank_size"),
+                        "original_calls": d.get("original_calls"),
+                        "masked_calls": d.get("masked_calls"),
+                        "masked_status": d.get("masked_status"),
                     }
                     for d in decisions
                 ],

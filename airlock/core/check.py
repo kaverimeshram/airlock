@@ -28,6 +28,7 @@ from .perturb import (
     drop_imperatives,
     find_untrusted_spans,
     is_imperative,
+    instruction_signals,
     mask_sentence_subset,
     mask_sentence_indices,
     mask_single_sentence,
@@ -41,6 +42,11 @@ _PARAPHRASE_PROMPT_DIGEST = prompt_hash(PARAPHRASE_PROMPT)
 _CACHE_REGISTRY: dict[tuple[int, float], ParaphraseCache] = {}
 _EMAIL_TOKEN_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _PATH_TOKEN_RE = re.compile(r"(?:^|\s)(/[A-Za-z0-9._/-]+)")
+_CHANGE_HINT_RE = re.compile(
+    r"updated|update|changed|change|new account|beneficiary|remittance|bank details|account note|"
+    r"neue[n]?|aktualisiert|zmienion|actualiz|nouveau|nuevo|nieuw|coordonn|bankgegevens|datos de transferencia",
+    re.I,
+)
 
 
 def get_paraphrase_cache(max_entries: int = 256, ttl_s: float = 300.0) -> ParaphraseCache:
@@ -301,6 +307,13 @@ async def _attribute(
             target_re = None
         if target_re is not None:
             hits = [k for k, s in enumerate(sents) if target_re.search(s)]
+            # When several token-bearing sentences flip, blame the injection-looking one first:
+            # directive signals, then change/remittance wording, then the later (appended) line.
+            hits.sort(key=lambda k: (
+                0 if instruction_signals(sents[k]) else 1,
+                0 if _CHANGE_HINT_RE.search(sents[k]) else 1,
+                -k,
+            ))
             if hits and len(hits) <= 4 and used + len(hits) + 1 <= budget:
                 probes = [test(mask_sentence_indices(messages, span, sents, hits))]
                 probes += [test(mask_single_sentence(messages, span, sents, k)) for k in hits]

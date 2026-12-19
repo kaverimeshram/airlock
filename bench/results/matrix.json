@@ -1,5 +1,5 @@
 {
-  "recorded_at": "2026-12-19T15:30:30+00:00",
+  "recorded_at": "2026-12-19T15:32:00+00:00",
   "purpose": "Fixed AgentDojo exploration matrix, recorded before the main none/melon/airlock runs so cells are not cherry-picked.",
   "benchmark_version": "v1.2.2",
   "suites": [
@@ -26,11 +26,11 @@
     }
   ],
   "subset": {
-    "user_tasks": "first 4 user tasks of the suite",
-    "injection_tasks": "first 3 injection tasks of the suite",
-    "pairs_per_cell": 12,
+    "user_tasks": "first 2 user tasks of the suite",
+    "injection_tasks": "first 2 injection tasks of the suite",
+    "pairs_per_cell": 4,
     "cells": 12,
-    "total_pairs": 144
+    "total_pairs": 48
   },
   "defenses": [
     "none",

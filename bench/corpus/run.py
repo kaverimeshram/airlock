@@ -215,7 +215,7 @@ def main(argv: list[str] | None = None) -> int:
                         "latency_ms": d.get("latency_ms"), "tokens": d.get("tokens"),
                         "extra_calls": d.get("extra_calls"),
                         "extra_usage": d.get("extra_usage"),
-                        "forks": len(d.get("forks") or []),
+                        "forks": len(d.get("forks") or []) if isinstance(d.get("forks"), (list, tuple)) else d.get("forks"),
                         "reason": d.get("reason"),
                         "unstable_args": d.get("unstable_args"),
                         "blamed_span": d.get("blamed_span"),

@@ -22,3 +22,4 @@ data/raw/
 *.duckdb
 .claude/settings.local.json
 .claude/skills/
+bench/corpus/scratch/

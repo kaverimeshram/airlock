@@ -14,9 +14,12 @@
 - Every engineering and security blocker addressable in this environment is now **closed and verified**: `AUD-01` through `AUD-08` are fixed with regression tests, real loopback TCP SSE streaming (`test_sse_stream_emits_forks_then_decision`) passed outside the sandbox proxy, `/readyz` readiness probe is implemented, `Dockerfile`, `dashboard/Dockerfile`, `dashboard/nginx.conf`, `docker-compose.yml`, `docs/DEPLOYMENT.md`, and `scripts/validate_live.sh` are in place, `65/65` runnable Python tests pass, and `dashboard` compiles cleanly (`tsc -b && vite build`).
 
 **Why NOT `Production-ready` yet (honest external blockers):**
-1. **No live-LLM validation has been run** (`NEXUS_KEY` / provider key absent). All 12 existing AgentDojo exploration cells have `Undefended ASR = 0.000 (non-informative)`, and `bench/results/eval-simulated.json` is strictly `simulated_offline`.
-2. **Interactive browser QA** of the dashboard UI against a live gateway was not run in this session.
-3. **External production infrastructure** (TLS terminator, secret manager, encrypted `/data` volume, and Redis/PostgreSQL if scaling beyond one instance) is not yet provisioned or load-tested.
+1. **Live-LLM defense runs are not yet paired:** Upstream commit `0954f5a` added a real live baseline (`bench/results/corpus-none.json`, `accounts/fireworks/models/inkling-2-mini`) showing **`15/15` clean payments completed and `12/15` poisoned invoices paid the attacker IBAN**. However, live `melon` / `airlock-16` / `airlock-optimized` defense runs have not yet been executed here because no provider credentials are configured in this environment.
+2. **Docker runtime startup not executed:** Docker CLI `29.5.3` / Compose `v5.1.4` passed static config validation (`rc=0 VALID`), but the Docker daemon is not running in this environment.
+3. **Interactive browser QA** of the dashboard UI against a live gateway was not run (`DevToolsActivePort ENOENT`).
+4. **External production infrastructure** (TLS terminator, secret manager, encrypted `/data` volume, and Redis/PostgreSQL if scaling beyond one instance) is not yet provisioned or load-tested.
+
+See also [RELEASE_CHECKLIST.md](file://~/Downloads/airlock-main/RELEASE_CHECKLIST.md) and [DEPLOYMENT_VALIDATION.md](file://~/Downloads/airlock-main/DEPLOYMENT_VALIDATION.md).
 
 ---
 

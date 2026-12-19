@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import threading
 import time
 from pathlib import Path
@@ -64,6 +65,10 @@ class AuditLog:
             line = json.dumps(entry, ensure_ascii=False)
             with self.path.open("a", encoding="utf-8") as fh:
                 fh.write(line + "\n")
+            try:
+                os.chmod(self.path, 0o600)
+            except OSError:
+                pass
             self._last_hash = entry["entry_hash"]
         return entry
 

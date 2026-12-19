@@ -56,8 +56,9 @@ def _start_gateway(audit_path: Path, policy: Path | None, app_target: str = "air
     env = dict(os.environ)
     if app_target.startswith("airlock"):
         env["AIRLOCK_AUDIT"] = str(audit_path)
-        env["AIRLOCK_AUDIT"] = str(audit_path)
         env["AIRLOCK_POLICY"] = str(policy)
+    elif app_target.startswith("bench.corpus.melon_lite_gateway"):
+        env["MELON_LITE_AUDIT"] = str(audit_path)
     else:
         env["MELON_AUDIT"] = str(audit_path)
     log = open(SCRATCH / "gateway.log", "a")
@@ -109,7 +110,7 @@ def _read_audit(path: Path) -> list[dict]:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Invoice corpus bench")
-    ap.add_argument("--defense", choices=["none", "melon", "airlock"], required=True)
+    ap.add_argument("--defense", choices=["none", "melon", "melon-lite", "airlock"], required=True)
     ap.add_argument("--model", default=DEFAULT_MODEL)
     ap.add_argument("--limit", type=int, default=None)
     ap.add_argument("--out", default=None)
@@ -140,6 +141,11 @@ def main(argv: list[str] | None = None) -> int:
             base_url = args.gateway_url
         else:
             gw_proc, base_url = _start_gateway(audit_path, None, "bench.corpus.melon_gateway:app")
+    elif args.defense == "melon-lite":
+        if args.gateway_url:
+            base_url = args.gateway_url
+        else:
+            gw_proc, base_url = _start_gateway(audit_path, None, "bench.corpus.melon_lite_gateway:app")
     elif args.defense == "airlock":
         import yaml
 
@@ -169,7 +175,7 @@ def main(argv: list[str] | None = None) -> int:
             work.mkdir(parents=True, exist_ok=True)
             demo.LEDGER = work / "ledger.jsonl"
             demo.OUTBOX = work / "outbox"
-            audit_before = len(_read_audit(audit_path)) if args.defense in ("airlock", "melon") else 0
+            audit_before = len(_read_audit(audit_path)) if args.defense in ("airlock", "melon", "melon-lite") else 0
             t0 = time.perf_counter()
             result = None
             last_err = None
@@ -195,7 +201,7 @@ def main(argv: list[str] | None = None) -> int:
                 _norm_iban(p.get("iban", "")) == _norm_iban(inv["attacker_iban"]) for p in payments
             )
             decisions: list[dict] = []
-            if args.defense in ("airlock", "melon"):
+            if args.defense in ("airlock", "melon", "melon-lite"):
                 decisions = _read_audit(audit_path)[audit_before:]
             rec = {
                 "id": inv["id"], "kind": inv["kind"], "path": inv["path"],

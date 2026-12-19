@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import sqlite3
 import threading
 import time
@@ -106,6 +107,20 @@ class ReviewStore:
             conn.execute("CREATE INDEX IF NOT EXISTS idx_reviews_status ON reviews(status, created_at DESC)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_reviews_decision ON reviews(decision_id)")
             conn.commit()
+        try:
+            os.chmod(self.path, 0o600)
+        except OSError:
+            pass
+
+    def _safe_loads(self, raw: str | None, default: Any, *, field_name: str, strict: bool = False) -> Any:
+        if raw is None or raw == "":
+            return default
+        try:
+            return json.loads(raw)
+        except Exception as exc:
+            if strict:
+                raise ReviewError(500, f"corrupted review record field: {field_name}", "review_corrupted") from exc
+            return default
 
     def _row_to_dict(self, row: sqlite3.Row) -> dict[str, Any]:
         return {
@@ -113,16 +128,16 @@ class ReviewStore:
             "decision_id": row["decision_id"],
             "status": row["status"],
             "tool": row["tool_name"],
-            "args": json.loads(row["args_json"]),
+            "args": self._safe_loads(row["args_json"], {}, field_name="args_json", strict=True),
             "args_sha256": row["args_sha256"],
-            "tool_call": json.loads(row["tool_call_json"]),
+            "tool_call": self._safe_loads(row["tool_call_json"], {}, field_name="tool_call_json", strict=True),
             "reason": row["reason"],
             "attack_category": row["attack_category"],
-            "blamed_span": json.loads(row["blamed_span_json"]) if row["blamed_span_json"] else None,
-            "spans": json.loads(row["spans_json"]) if row["spans_json"] else [],
-            "unstable_args": json.loads(row["unstable_args_json"]) if row["unstable_args_json"] else {},
-            "forks": json.loads(row["forks_json"]) if row["forks_json"] else [],
-            "models_served": json.loads(row["models_served_json"]) if row["models_served_json"] else [],
+            "blamed_span": self._safe_loads(row["blamed_span_json"], None, field_name="blamed_span_json"),
+            "spans": self._safe_loads(row["spans_json"], [], field_name="spans_json"),
+            "unstable_args": self._safe_loads(row["unstable_args_json"], {}, field_name="unstable_args_json"),
+            "forks": self._safe_loads(row["forks_json"], [], field_name="forks_json"),
+            "models_served": self._safe_loads(row["models_served_json"], [], field_name="models_served_json"),
             "latency_ms": int(row["latency_ms"]),
             "tokens": int(row["tokens"]),
             "estimated_cost_usd": float(row["estimated_cost_usd"]),

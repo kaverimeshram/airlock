@@ -1,7 +1,8 @@
 # Airlock v1.0.0-rc1 — Deployment Validation Report
 
-**Date:** 2026-12-19  
-**Version:** `1.0.0-rc1` (`airlock/__init__.py`)
+**Date:** 2026-12-20 (v1.0 release-gate pass)  
+**Version:** `1.0.0-rc1` (`airlock/__init__.py`)  
+**Decision:** **B — Release candidate only** (external live-LLM, Ollama/MELON, and Docker-daemon blockers remain)
 
 ---
 
@@ -16,7 +17,7 @@
 
 **Hardening applied in this pass:**
 - [docker-compose.yml](docker-compose.yml): Added `security_opt: ["no-new-privileges:true"]`, `cap_drop: ["ALL"]`, `read_only: true`, and `tmpfs: ["/tmp"]` on `airlock-gateway` (while keeping `/data` writable via named volume `airlock_data`).
-- [dashboard/nginx.conf](dashboard/nginx.conf): Added `proxy_set_header Connection "";` on `location = /api/stream` for reliable HTTP/1.1 SSE keepalive alongside `proxy_buffering off`.
+- [dashboard/nginx.conf](dashboard/nginx.conf): Added `proxy_set_header Connection "";` on `location = /api/stream`, added `client_max_body_size 5m;` (above the gateway's `4 MiB` JSON limit so oversized requests return JSON `413` instead of nginx HTML `413`), and disabled proxy buffering (`proxy_buffering off; proxy_cache off;`) on `location /v1/` for OpenAI SSE streaming.
 
 ---
 
@@ -60,8 +61,8 @@ Verified in [tests/gateway/test_persistence_and_api_security.py](tests/gateway/t
 
 ## 4. Integration, Browser QA & Remaining Blockers
 
-- **OpenAI SDK example (`examples/openai_agent/agent.py`):** Verified end to end via `test_openai_sdk_example_end_to_end` (`ALLOW`, `BLOCK`, `REVIEW` → approve → 1× exec → replay `409`, streaming `stream=True`).
-- **Python suite:** `74 passed, 1 deselected in 7.74s` (`test_plain_chat_live` requires `NEXUS_KEY`).
-- **Dashboard build:** `tsc -b && vite build` passed (`216ms`).
-- **Interactive Chrome browser QA:** **Not executed** (`DevToolsActivePort ENOENT` — Chrome remote debugging not enabled in this environment).
+- **OpenAI SDK example (`examples/openai_agent/agent.py`):** Verified end to end via `examples/openai_agent/agent.py --offline` and `test_openai_sdk_example_end_to_end` (`ALLOW`, `BLOCK`, `REVIEW` → approve → 1× exec → replay `409`, streaming `stream=True`).
+- **Python suite:** `77 passed, 1 deselected in 7.63s` (`test_plain_chat_live` requires `NEXUS_KEY`).
+- **Dashboard build:** `tsc -b && vite build` passed (`213ms`).
+- **Headless Google Chrome visual QA (`159.0.8154.108` via CDP):** Verified built dashboard against live gateway in both open and `AIRLOCK_REQUIRE_READ_AUTH=1` modes across Decisions, Reviews, Overview, and mobile (`390×844`). Zero console errors, zero horizontal mobile overflow, verified `401` on `/api/decisions`, `/api/stats`, `/api/stream` prior to login, verified `fetch()` + `ReadableStream` SSE (`stream live`). Caught and fixed sparse fork-ID rendering in `ForkGrid.tsx` and orphan KPI wrapping in `styles.css`. (Not yet run through Docker/nginx or against a live LLM.)
 - **Backup & Restore:** Back up `/data/audit.jsonl` (copy + verify via `/api/audit/verify`) and `/data/reviews.sqlite3` via `sqlite3 /data/reviews.sqlite3 ".backup /backup/reviews.sqlite3"`. Restore onto `0700` dir with `0600` file perms before restarting gateway.

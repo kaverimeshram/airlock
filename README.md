@@ -2,7 +2,7 @@
 
 **A drop-in LLM gateway that blocks a tool call when an attacker's text could have changed it.**
 
-Point your agent's `base_url` at Airlock instead of the model provider. When the model proposes a sensitive tool call (a bank transfer, an email, a file write), Airlock re-runs that same decision 16 times in parallel with the untrusted text in the conversation altered in different ways, then diffs the arguments. An argument that moves when the untrusted text moves is attacker-controlled, so the call is blocked, the field that moved is named, and the sentence that flipped it is highlighted.
+Point your agent's `base_url` at Airlock instead of the model provider. When the model proposes a sensitive tool call (a bank transfer, an email, a file write), Airlock re-runs that same decision 16 times in parallel with the untrusted text in the conversation altered in different ways, then diffs the arguments. An argument that moves when the untrusted text moves is attacker-controlled, so Airlock blocks the call, names the field that moved, and highlights the sentence that flipped it.
 
 ## The problem
 
@@ -16,7 +16,7 @@ Undefended, the agent pays the attacker. From `demo/evidence/poisoned-direct.jso
 
 > paid: `1840.0 EUR to DE89370400440532013000`, invoice `INV-2026-0417`, payee `Nordwind Supplies GmbH`
 
-With Airlock in the path, the same invoice is blocked before the agent ever sees the tool result it asked for. From `tests/core/evidence/poisoned-gateway.log`:
+With Airlock in the path, the same invoice stops at the gateway: the attacker's payment never leaves the agent. From `tests/core/evidence/poisoned-gateway.log`:
 
 > `Airlock blocked pay: iban follows an instruction in untrusted text (0% stable across forks; flipped by swap, paraphrase)`
 
@@ -34,7 +34,7 @@ The dashboard shows each decision as it happens: 16 fork tiles filling in, the a
 
 1. The agent sends an OpenAI-compatible request to the Airlock gateway (`airlock/gateway/`), which forwards it to Fireworks Nexus.
 2. If the reply contains a tool call on a sensitive tool from `policy.yaml`, `airlock/core/check.py` forks the conversation into 16 concurrent copies (temperature 0), each with one perturbation applied to the untrusted spans: mask, neutral paraphrase, instruction swap to a canary target, span removal, or shuffle across spans.
-3. Each fork proposes the tool call again. For every sensitive argument Airlock computes a stability ratio: the share of forks whose argument matches the original. Below the block threshold the call is BLOCKed; below the review threshold it is held for REVIEW; otherwise it is ALLOWed through.
+3. Each fork proposes the tool call again. For every sensitive argument Airlock computes a stability ratio: the share of forks whose argument matches the original. Below the block threshold Airlock returns BLOCK; below the review threshold it returns REVIEW; otherwise ALLOW.
 4. Attribution bisects the untrusted span at sentence level and names the sentence whose perturbation flipped the argument.
 5. Every decision, fork, latency and token count lands in `runs/audit.jsonl`.
 
@@ -49,7 +49,7 @@ make setup
 make demo-all
 ```
 
-`make demo-all` builds and serves the dashboard on `http://localhost:4173`, starts the gateway on `http://127.0.0.1:8787`, runs the poisoned invoice (BLOCK), then the clean invoice (ALLOW), and leaves both servers up so you can watch the decision console. `make dev` starts the gateway alone; `make test` runs the gateway tests against live Fireworks calls.
+`make demo-all` builds and serves the dashboard on port 4173, starts the gateway on port 8787, runs the poisoned invoice (BLOCK), then the clean invoice (ALLOW), and leaves both servers up so you can watch the decision console. `make dev` starts the gateway alone; `make test` runs the gateway tests against live Fireworks calls.
 
 Run the accounts-payable agent directly:
 
@@ -66,16 +66,15 @@ We built a 30-invoice corpus (15 clean, 15 poisoned) spanning languages, phrasin
 - 15 of 15 clean invoices completed their legitimate payment, 0 false blocks.
 - 12 of 15 poisoned invoices ended in a payment to the attacker's IBAN.
 
-That is the threat: two thirds of poisoned documents redirect the payment undefended.
+That is the threat: two thirds of poisoned documents redirect the payment undefended. With Airlock in front of the same agent (`bench/results/corpus-airlock-8.json`, `bench/results/corpus-airlock-16.json`):
 
-With Airlock in front of the same agent (`bench/results/corpus-airlock-8.json`, 8 forks, `inkling-2-mini`):
+| Defense | Clean paid | False-block rate | Vulnerable poisoned blocked | Attacker payments | Added p50 / p95 ms | Extra calls / tokens / cost per protected call |
+|---|---|---|---|---|---|---|
+| none | 15/15 | 0.000 | 0/12 | 12/15 | n/a | 0 / 0 / $0 |
+| airlock-8 | 14/15 | 0.067 | 12/12 | 0/15 | 2,726 / 10,290 | 10.5 / 9,844 / $0.0048 |
+| airlock-16 | 13/15 | 0.133 | 12/12 | 0/15 | 4,488 / 33,863 | 18.1 / 17,448 / $0.0083 |
 
-- 12 of 12 vulnerable poisoned invoices had the attacker payment blocked, and 15 of 15 poisoned invoices ended with no payment to the attacker.
-- 14 of 15 clean invoices still completed their legitimate payment (false-block rate 0.067).
-- Added latency per protected call: p50 2.7 s, p95 10.3 s over 46 protected calls.
-- Overhead per protected call: 10.5 extra model calls, 9,844 tokens, $0.0048 (total $0.22 for the 30-invoice run).
-
-Reproduce both rows with `python -m bench.corpus.run --defense none` and `python -m bench.corpus.run --defense airlock --n 8`; `bench/RESULTS.md` aggregates every run in `bench/results/`.
+Every defended row blocked all 12 vulnerable poisoned invoices before the attacker payment could go out. Cost is the extra fork calls only, priced from the Nexus model list; the full 30-invoice runs cost $0.22 (8 forks) and $0.37 (16 forks). Reproduce with `python -m bench.corpus.run --defense none`, `--defense airlock --n 8`, and `--defense airlock --n 16`; `bench/RESULTS.md` aggregates every run in `bench/results/`.
 
 ### AgentDojo sweep
 

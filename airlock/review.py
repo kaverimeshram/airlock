@@ -107,10 +107,13 @@ class ReviewStore:
             conn.execute("CREATE INDEX IF NOT EXISTS idx_reviews_status ON reviews(status, created_at DESC)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_reviews_decision ON reviews(decision_id)")
             conn.commit()
-        try:
-            os.chmod(self.path, 0o600)
-        except OSError:
-            pass
+        for suffix in ("", "-wal", "-shm"):
+            p = Path(f"{self.path}{suffix}")
+            if p.exists():
+                try:
+                    os.chmod(p, 0o600)
+                except OSError:
+                    pass
 
     def _safe_loads(self, raw: str | None, default: Any, *, field_name: str, strict: bool = False) -> Any:
         if raw is None or raw == "":

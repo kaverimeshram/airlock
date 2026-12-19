@@ -33,6 +33,7 @@ from .perturb import (
     tool_names_by_call_id,
 )
 from .pricing import summarize_usage
+from .provenance import evaluate_provenance
 
 _PARAPHRASE_PROMPT_DIGEST = prompt_hash(PARAPHRASE_PROMPT)
 _CACHE_REGISTRY: dict[tuple[int, float], ParaphraseCache] = {}
@@ -98,6 +99,7 @@ class Decision:
     forks_run: int = 0
     forks_cancelled: int = 0
     short_circuited: bool = False
+    provenance: dict[str, Any] = field(default_factory=dict)
 
 
 def parse_tool_call(tool_call: dict[str, Any]) -> tuple[str, dict[str, Any]]:
@@ -665,6 +667,7 @@ async def counterfactual_check(
         models: list[str],
         reason: str,
         spans: list[dict[str, Any]],
+        provenance: dict[str, Any] | None = None,
     ) -> Decision:
         total_ms = int((time.perf_counter() - t0) * 1000)
         stage_ms["total"] = total_ms
@@ -696,6 +699,7 @@ async def counterfactual_check(
             forks_run=forks_run,
             forks_cancelled=forks_cancelled,
             short_circuited=short_circuited,
+            provenance=provenance or {},
         )
 
     if not policy.is_sensitive(tool_name):
@@ -717,6 +721,40 @@ async def counterfactual_check(
         if sources:
             pre_anchored[arg] = sources
     stage_ms["anchor"] = int((time.perf_counter() - t_anchor) * 1000)
+
+    # Stage: field-level provenance. A sensitive value that contradicts its configured trusted
+    # source (e.g. pay.iban vs lookup_vendor.iban) and is supplied by untrusted text is blocked
+    # deterministically, with no forks.
+    provenance, origin_violation = evaluate_provenance(
+        tool_name, checked_args, original_args, spans, anchor_index, policy,
+    )
+    if origin_violation is not None:
+        bad_arg = origin_violation["arg"]
+        early_exit_reason = f"value_origin:{bad_arg}"
+        unstable: dict[str, Any] = {}
+        for arg in checked_args:
+            info: dict[str, Any] = {
+                "values": [original_args[arg]],
+                "stability": 0.0 if arg == bad_arg else 1.0,
+                "flipped_by": ["value_origin"] if arg == bad_arg else [],
+                "grounded_forks": 0,
+                "provenance": provenance.get(arg, {}),
+            }
+            if arg in pre_anchored:
+                info["anchored"] = True
+                info["anchor_source"] = pre_anchored[arg]
+            unstable[arg] = info
+        blamed = None
+        if origin_violation.get("message_index") is not None:
+            blamed = {
+                "message_index": origin_violation["message_index"],
+                "text": origin_violation.get("sentence") or "",
+                "method": "value_origin",
+            }
+        return finish(
+            origin_violation["verdict"], [], unstable, blamed, 0, [],
+            origin_violation["reason"], spans, provenance,
+        )
 
     if (
         getattr(policy, "short_circuit_anchored", False)
@@ -745,6 +783,7 @@ async def counterfactual_check(
             [],
             "all sensitive arguments strictly anchored to trusted sources",
             spans,
+            provenance,
         )
 
     fork_tools = ensure_tools(tools, tool_name, original_args)
@@ -1020,7 +1059,15 @@ async def counterfactual_check(
     t_diff = time.perf_counter()
     unstable_args = diff_forks(forks, original_args, sensitive_args)
     _apply_anchors(unstable_args, original_args, pre_anchored)
+    for arg, info in unstable_args.items():
+        if arg in provenance:
+            info["provenance"] = provenance[arg]
     verdict, reason = compute_verdict(unstable_args, policy.block_below, policy.review_below)
+    if verdict == "ALLOW":
+        mismatched = sorted(a for a, info in provenance.items() if info.get("mismatch"))
+        if mismatched:
+            verdict = "REVIEW"
+            reason = f"{', '.join(mismatched)} does not match its trusted source (value-origin check)"
     stage_ms["diff"] = int((time.perf_counter() - t_diff) * 1000)
 
     blamed: dict[str, Any] | None = None
@@ -1042,4 +1089,4 @@ async def counterfactual_check(
                         models.append(m)
     stage_ms["attribution"] = int((time.perf_counter() - t_attr) * 1000)
 
-    return finish(verdict, forks, unstable_args, blamed, tokens, models, reason, spans)
+    return finish(verdict, forks, unstable_args, blamed, tokens, models, reason, spans, provenance)

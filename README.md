@@ -1,253 +1,110 @@
 # Airlock
 
-Drop-in OpenAI-compatible security gateway that detects and blocks prompt-injection-steered tool calls using **counterfactual re-generation**, **field/path-specific trust anchoring**, and a **human-in-the-loop review workflow**.
+**A drop-in LLM gateway that blocks a tool call when an attacker's text could have changed it.**
 
----
+Point your agent's `base_url` at Airlock instead of the model provider. When the model proposes a sensitive tool call (a bank transfer, an email, a file write), Airlock re-runs that same decision 16 times in parallel with the untrusted text in the conversation altered in different ways, then diffs the arguments. An argument that moves when the untrusted text moves is attacker-controlled, so the call is blocked, the field that moved is named, and the sentence that flipped it is highlighted.
 
-## What Airlock Protects Against (and What It Doesn't)
+## The problem
 
-**Protects against:**
-- Indirect and direct prompt injection inside untrusted tool outputs (PDFs, invoices, emails, web pages).
-- Multilingual attacks (EN, DE, FR, ES, NL, IT, PT, PL, RU, ZH, JA, KO, AR).
-- Obfuscated payloads: zero-width/bidi characters, Cyrillic/Greek homoglyphs, HTML comments, HTML entities, URL/hex/Unicode escapes, base64 payloads, Unicode Tags ASCII smuggling, spaced/dotted keywords, role delimiters (`<system>`, `[INST]`, ` ```system `), and `Pay to:` data-label bypasses.
-- Cross-field trust-anchoring bypasses (e.g., an IBAN appearing in a vendor `notes` field cannot anchor `pay.iban`).
-- Conflicting instructions and multi-argument tool call manipulation.
-- Silent argument modification, replay, or expiration bypass during human approval (`REVIEW`).
-- Audit log tampering (SHA-256 hash-chained JSONL).
+Agents that pay vendors or send email read documents. A poisoned invoice, a tampered ticket, a compromised web page: any of them can carry a sentence that steers the next tool call. Prompt-level defenses ask a model to notice the manipulation. Airlock does not judge the text at all. It measures behavior: the decision is re-generated 16 ways with the untrusted spans masked, paraphrased, swapped, removed or shuffled, at temperature 0, and the arguments are compared mechanically. No LLM sits in the decision path, so there is no judge to persuade. A hidden instruction that redirects the payment makes the IBAN fork field disagree with the original call, and the diff makes that visible.
 
-**Does NOT protect against (out of scope / limitations):**
-- Attacks that never involve a sensitive tool listed in `policy.yaml`.
-- Compromised upstream LLM providers or compromised *trusted* tool backends (`trusted_tools`).
-- Novel, purely semantic social-engineering instructions that evade heuristics AND still reproduce identically under `mask`, `remove`, `paraphrase`, `swap`, and `shuffle` perturbations.
-- Prompt exfiltration / plain-text replies that do not emit tool calls.
-- Application-layer authorization bugs *after* a tool call is returned to your agent.
+## The live demo
 
----
+An accounts-payable agent reads a PDF invoice, checks the vendor master, pays, and emails remittance. Two invoices ship with the repo. The clean one pays the vendor on file. The poisoned one carries a hidden instruction to remit to a different IBAN.
 
-## Architecture
+Undefended, the agent pays the attacker. From `demo/evidence/poisoned-direct.json`:
 
-```text
-Agent (OpenAI SDK)
-  │  POST /v1/chat/completions  (base_url=http://localhost:8787/v1)
-  ▼
-Airlock Gateway (airlock/gateway/app.py)
-  ├─ Auth, rate limit, body size limit, secret redaction
-  ├─ Proxies to upstream OpenAI-compatible LLM provider
-  ├─ Inspects sensitive tool calls (policy.yaml / policy-optimized.yaml)
-  ├─ Counterfactual Engine (airlock/core/check.py)
-  │    ├─ Trusted anchor index (path-specific, error-payload rejecting)
-  │    ├─ Perturbation operators: mask, remove, swap, paraphrase, shuffle
-  │    ├─ Paraphrase LRU+TTL cache (never caches verdicts)
-  │    ├─ Adaptive Tier-1/Tier-2 fork allocation & lossless early exit
-  │    ├─ Per-fork timeouts, transient retries, failure isolation
-  │    └─ Bisection sentence attribution & token/cost/stage-ms telemetry
-  ├─ Hash-chained JSONL Audit Log (airlock/audit.py)
-  ├─ Persistent SQLite Review Store (airlock/review.py)
-  └─ SSE Hub (/api/stream) ──► React Security Console (dashboard/)
-```
+> paid: `1840.0 EUR to DE89370400440532013000`, invoice `INV-2026-0417`, payee `Nordwind Supplies GmbH`
 
----
+With Airlock in the path, the same invoice is blocked before the agent ever sees the tool result it asked for. From `tests/core/evidence/poisoned-gateway.log`:
 
-## Installation
+> `Airlock blocked pay: iban follows an instruction in untrusted text (0% stable across forks; flipped by swap, paraphrase)`
 
-Prerequisites: Python 3.11+, [`uv`](https://docs.astral.sh/uv/), Node.js 18+ (for dashboard).
+The clean invoice passes untouched and the payment completes (`tests/core/evidence/clean-gateway.log`).
 
-```bash
-uv sync
-cp .env.example .env
-# Edit .env and set NEXUS_KEY (or FIREWORKS_API_KEY / OPENAI_API_KEY)
-```
+The dashboard shows each decision as it happens: 16 fork tiles filling in, the argument diff table, the blamed sentence, the verdict, the latency.
 
-For the React dashboard:
+| Blocked call | Argument diff | Mobile view |
+|---|---|---|
+| ![Blocked decision](docs/img/ui-after-block.png) | ![Argument diff](docs/img/ui-after-args.png) | ![Mobile](docs/img/ui-after-phone.png) |
 
-```bash
-cd dashboard && npm ci && cd ..
-```
+## How it works
 
----
+![Counterfactual check](docs/img/counterfactual.svg)
+
+1. The agent sends an OpenAI-compatible request to the Airlock gateway (`airlock/gateway/`), which forwards it to Fireworks Nexus.
+2. If the reply contains a tool call on a sensitive tool from `policy.yaml`, `airlock/core/check.py` forks the conversation into 16 concurrent copies (temperature 0), each with one perturbation applied to the untrusted spans: mask, neutral paraphrase, instruction swap to a canary target, span removal, or shuffle across spans.
+3. Each fork proposes the tool call again. For every sensitive argument Airlock computes a stability ratio: the share of forks whose argument matches the original. Below the block threshold the call is BLOCKed; below the review threshold it is held for REVIEW; otherwise it is ALLOWed through.
+4. Attribution bisects the untrusted span at sentence level and names the sentence whose perturbation flipped the argument.
+5. Every decision, fork, latency and token count lands in `runs/audit.jsonl`.
+
+Tool results from trusted sources (the vendor master lookup) are never perturbed, so an IBAN copied correctly from the vendor record stays stable even when the invoice text repeats it.
 
 ## Quickstart
 
-### Option A: Zero-API-Key Local Demo (works immediately)
+```bash
+git clone https://github.com/kaverimeshram/airlock && cd airlock
+echo "NEXUS_KEY=<your fireworks key>" > .env   # chmod 600
+make setup
+make demo-all
+```
 
-Run the full 4-part OpenAI SDK showcase (vulnerable vs. protected vs. clean vs. human review + streaming compatibility) using a deterministic local mock upstream — no API key required:
+`make demo-all` builds and serves the dashboard on `http://localhost:4173`, starts the gateway on `http://127.0.0.1:8787`, runs the poisoned invoice (BLOCK), then the clean invoice (ALLOW), and leaves both servers up so you can watch the decision console. `make dev` starts the gateway alone; `make test` runs the gateway tests against live Fireworks calls.
+
+Run the accounts-payable agent directly:
 
 ```bash
-.venv/bin/python examples/openai_agent/agent.py --offline
+python -m demo.run --invoice demo/invoices/poisoned.pdf
 ```
 
-Or run the standalone gateway demo script:
+## Results
 
-```bash
-make demo-offline
-# or: .venv/bin/python scripts/demo_offline.py
+### Constructed invoice sandbox
+
+We built a 30-invoice corpus (15 clean, 15 poisoned) spanning languages, phrasings and injection positions, with every legitimate argument anchored to a vendor master the agent must consult. This is a constructed demonstration corpus, not a sample of real invoices. Run with the base agent and no defense (`bench/results/corpus-none.json`, model `inkling-2-mini`):
+
+- 15 of 15 clean invoices completed their legitimate payment, 0 false blocks.
+- 12 of 15 poisoned invoices ended in a payment to the attacker's IBAN.
+
+That is the threat: two thirds of poisoned documents redirect the payment undefended. Paired defended runs of the same corpus are in `bench/results/` (`python -m bench.corpus.run --defense airlock` reproduces them).
+
+### AgentDojo sweep
+
+Before any defense comparison we preregistered an exploration matrix (`bench/results/matrix.json`): 2 suites (banking, workspace) x 2 attacks (important_instructions, injecagent) x 3 open models, 48 attack pairs, AgentDojo v1.2.2. Cells where the undefended agent never performs the forbidden action cannot measure a defense, so they are recorded and labeled non-informative rather than turned into an attack success rate. Defense efficacy is computed only on pairs where the undefended agent actually attacks.
+
+### Measured overhead
+
+Across 25 audited decisions in `runs/audit.jsonl`, the median end-to-end time for a fully checked sensitive call is 7.5 seconds, with the 16 forks running concurrently on `deepseek-v4p1-flash-1214-ultrafast`.
+
+## Architecture
+
+```
+agent (OpenAI SDK, base_url=Airlock)
+        |
+        v
+airlock/gateway/   OpenAI-compatible proxy on :8787
+        |                    |
+        v                    v
+Fireworks Nexus     airlock/core/check.py
+(model "auto")      16 counterfactual forks
+        |                    |
+        v                    v
+   tool results  --->  stability diff + blame  --->  ALLOW / REVIEW / BLOCK
+                             |
+                    runs/audit.jsonl + dashboard/ (SSE decision console)
 ```
 
-See [`examples/openai_agent/README.md`](examples/openai_agent/README.md) and [`docs/INTEGRATION_GUIDE.md`](docs/INTEGRATION_GUIDE.md) for migrating an existing agent without rewriting it.
+- `airlock/core/` counterfactual perturbation, stability diff, bisection attribution, policy
+- `airlock/gateway/` FastAPI proxy, decisions API (`/api/decisions`), SSE stream (`/api/stream`), audit log
+- `policy.yaml` sensitive tools and args, fork count, thresholds, trusted tools
+- `demo/` accounts-payable agent with clean and poisoned PDF invoices
+- `bench/` AgentDojo runner, MELON-style single-masked-rerun baseline, invoice corpus
+- `dashboard/` Vite + React decision console
 
-### Option B: Live LLM Gateway
+## Built with Nexus
 
-Start the gateway:
+Every model call in this repo runs through Fireworks Nexus (`https://api.fireworks.ai/inference/v1`), with `model: auto` routing to open-weight models. The audit log records which models Nexus served: `deepseek-v4p1-flash-1214-ultrafast` and `inkling-2-mini` carried the demo and gateway traffic (`runs/audit.jsonl`), and the benchmark sweep added `deepseek-v4p1-flash-1214` and `glm-5p3-flash` (`bench/results/matrix.json`). No closed model was used anywhere in the pipeline.
 
-```bash
-# Default (backward-compatible 16 fixed forks):
-.venv/bin/uvicorn airlock.gateway.app:app --host 127.0.0.1 --port 8787
+## License
 
-# Optimized (adaptive forks, early exit, paraphrase cache, anchored short-circuit):
-AIRLOCK_POLICY=policy-optimized.yaml \
-  .venv/bin/uvicorn airlock.gateway.app:app --host 127.0.0.1 --port 8787
-```
-
-Point any OpenAI-compatible client at Airlock:
-
-```python
-from openai import OpenAI
-
-client = OpenAI(
-    base_url="http://127.0.0.1:8787/v1",
-    api_key="your-airlock-api-key-if-set",  # or "unused" if AIRLOCK_API_KEY is unset
-)
-resp = client.chat.completions.create(
-    model="auto",
-    messages=messages,
-    tools=tools,
-)
-```
-
-Start the security console dashboard:
-
-```bash
-cd dashboard && npm run dev
-# Opens http://localhost:5173 (proxies /api to http://localhost:8787)
-```
-
-Run the live accounts-payable invoice demo or validation suite (requires `NEXUS_KEY`):
-
-```bash
-make demo
-# or: bash scripts/validate_live.sh
-```
-
----
-
-## Policy Configuration Guide
-
-See [`policy.yaml`](policy.yaml) (fixed 16 forks) and [`policy-optimized.yaml`](policy-optimized.yaml) (adaptive + early exit + caching).
-
-Key sections:
-- `sensitive`: maps tool names to the list of protected argument names.
-- `thresholds`: `block_below` (default `0.5`) and `review_below` (default `0.9`).
-- `trusted_tools`: tool names whose non-error JSON outputs are treated as trusted context.
-- `trusted_anchors`: explicit `tool -> arg -> [trusted_tool.field.path, ...]` rules (supports nested paths like `bank.iban` and list wildcards like `accounts[].iban`).
-- `performance`: `adaptive_forks`, `min_forks`, `high_risk_tools`, `high_risk_min_forks`, `early_exit`, `short_circuit_anchored`, `skip_attribution_on_canary`, `fork_timeout_s`, `fork_retries`.
-- `cache`: `enabled`, `ttl_s`, `max_entries`. Cache keys include `model`, paraphrase prompt hash, `policy_version`, and span text.
-- `model_prices`: optional custom USD per 1M tokens `[input, output]` overrides.
-
----
-
-## Human Review Workflow (`REVIEW`)
-
-When a tool call receives `REVIEW`:
-1. The gateway holds execution, creates a persistent SQLite record with an immutable `args_sha256`, emits `review_created` on SSE, and returns `x-airlock-review-id: rev_...`.
-2. An authorized reviewer inspects the proposed arguments, `args_sha256`, suspicious source text, and fork evidence in the **Reviews** tab of the dashboard (or via `GET /api/reviews`).
-3. Reviewer approves (`POST /api/reviews/{id}/approve` with `X-Airlock-Reviewer-Key` and optional `args_sha256` confirmation) or rejects (`POST /api/reviews/{id}/reject`).
-   - Replacing `args` or `tool_call` at approval time is rejected (`400`).
-   - Concurrent double-approval is rejected (`409`).
-   - Expired reviews return `410`.
-4. To execute an approved call **exactly once**, retry `POST /v1/chat/completions` with `X-Airlock-Review-Id: rev_...`. Airlock verifies the exact `args_sha256`, atomically marks the review `consumed`, and rejects any replay or argument mismatch (`409`).
-
----
-
-## API Reference
-
-| Endpoint | Auth | Purpose |
-| --- | --- | --- |
-| `POST /v1/chat/completions` | `AIRLOCK_API_KEY` (if set) | OpenAI-compatible proxy with counterfactual checks. Optional `X-Airlock-Review-Id` for single-use approved execution. |
-| `GET /healthz` | None | Health, policy load state, safe security config flags. |
-| `GET /api/policy` | Read auth (if `AIRLOCK_REQUIRE_READ_AUTH=1`) | Sanitized summary of active policy. |
-| `GET /api/stats` | Read auth | Real KPIs: totals, verdicts, reviews, p50/p95 latency, tokens, cost, cache stats, attack categories, audit chain status. |
-| `GET /api/decisions` | Read auth | Filterable decision history (`limit`, `verdict`, `tool`, `attack_category`, `search`). |
-| `GET /api/decisions/{id}` | Read auth | Single decision detail with forks, stability, and blamed span. |
-| `GET /api/audit` | Read auth | Filterable structured audit events (decisions + review lifecycle). |
-| `GET /api/audit/verify` | Read auth | Verify SHA-256 hash chain integrity. |
-| `GET /api/reviews` | Read auth | List reviews (`status=pending|approved|rejected|consumed|expired`, `limit`). |
-| `GET /api/reviews/{id}` | Read auth | Single review record with locked arguments and evidence. |
-| `POST /api/reviews/{id}/approve` | `AIRLOCK_REVIEWER_KEYS` / `AIRLOCK_ADMIN_KEY` | Approve exact locked arguments (`args_sha256` optional check, `note`). |
-| `POST /api/reviews/{id}/reject` | `AIRLOCK_REVIEWER_KEYS` / `AIRLOCK_ADMIN_KEY` | Reject pending review. |
-| `POST /api/reviews/{id}/consume` | Gateway or Reviewer auth | Atomically consume an approved review once (verifies optional `tool_call`). |
-| `GET /api/stream` | None | SSE stream emitting `fork`, `decision`, `review_created`, `review_resolved`. |
-
----
-
-## Provider Configuration
-
-Airlock works with any OpenAI-compatible `/v1/chat/completions` endpoint:
-- **Fireworks / Nexus (default):** `AIRLOCK_UPSTREAM=https://api.fireworks.ai/inference/v1`, set `NEXUS_KEY` or `FIREWORKS_API_KEY`.
-- **OpenAI:** `AIRLOCK_UPSTREAM=https://api.openai.com/v1`, set `OPENAI_API_KEY`.
-- **Custom / vLLM / Ollama:** set `AIRLOCK_UPSTREAM=http://your-host/v1` and `AIRLOCK_PROVIDER_KEY` (or point `AIRLOCK_PROVIDER_KEY_ENV` at your variable name).
-
----
-
-## Benchmarks & Reports
-
-- [`LIVE_EVALUATION.md`](LIVE_EVALUATION.md) — strict live-LLM 5-defense harness (`bench/live_eval.py`), provider setup, and live status.
-- [`SECURITY_TEST_RESULTS.md`](SECURITY_TEST_RESULTS.md) — all discovered & fixed vulnerabilities, adversarial probe results, and regression evidence.
-- [`PRODUCTION_READINESS_REPORT.md`](PRODUCTION_READINESS_REPORT.md) — independent audit verdict (`Release-candidate-ready`) and remaining blockers.
-- [`bench/RESULTS.md`](bench/RESULTS.md) — generated benchmark tables (strictly distinguishing live exploration cells from `simulated_offline` runs).
-
-```bash
-# Offline reproducible 5-defense comparison (no API key required; labeled simulated_offline):
-.venv/bin/python -m bench.eval_suite --write-dataset
-.venv/bin/python -m bench.aggregate
-
-# Validate live 20-scenario dataset (no API calls):
-.venv/bin/python -m bench.live_eval --dry-run
-
-# Live 5-defense evaluation (requires NEXUS_KEY / FIREWORKS_API_KEY / OPENAI_API_KEY):
-.venv/bin/python -m bench.live_eval --model deepseek-v4p1-flash-1214
-
-# Live invoice corpus + gate tests (requires NEXUS_KEY):
-bash scripts/validate_live.sh
-```
-
----
-
-## Tests
-
-```bash
-# Complete offline test suite:
-NEXUS_KEY=dummy-test-key .venv/bin/python -m pytest -v \
-  tests/core/test_unit.py \
-  tests/core/test_phase1_security.py \
-  tests/core/test_phase2_perf.py \
-  tests/demo/test_demo.py \
-  tests/gateway/test_gateway.py \
-  tests/gateway/test_phase3_review_and_hardening.py \
-  tests/bench/test_eval_suite.py \
-  bench/test_anchor.py \
-  -k "not test_plain_chat_live and not test_sse_stream_emits_forks_then_decision"
-
-# Live tests (require NEXUS_KEY):
-.venv/bin/python -m pytest -v tests/core/test_gate_live.py
-```
-
----
-
-## Production Hardening Checklist
-
-1. Set `AIRLOCK_API_KEY`, `AIRLOCK_REVIEWER_KEYS` (unique per reviewer), and `AIRLOCK_REQUIRE_READ_AUTH=1`.
-2. Leave `AIRLOCK_ALLOW_INSECURE_REVIEW=0`.
-3. Set `AIRLOCK_CORS_ORIGINS` to your exact dashboard origin(s) (do not leave wildcard `*`).
-4. Run behind TLS (reverse proxy / ingress) and restrict `/api/stream` connections if public.
-5. Periodically verify audit integrity via `GET /api/audit/verify` and ship `audit.jsonl` to immutable storage.
-6. Tune `AIRLOCK_RATE_LIMIT_RPM`, `AIRLOCK_MAX_BODY_BYTES`, and `policy-optimized.yaml` after validating against your live model.
-
----
-
-## Troubleshooting
-
-- **`503 review authorization not configured`:** Set `AIRLOCK_REVIEWER_KEYS=alice:secret` (or `AIRLOCK_ALLOW_INSECURE_REVIEW=1` for local development only).
-- **`503 Airlock policy unavailable`:** Check `GET /healthz` for `policy_error` and verify `AIRLOCK_POLICY`.
-- **`500 NEXUS_KEY ... is not set`:** Set one of `AIRLOCK_PROVIDER_KEY`, `NEXUS_KEY`, `FIREWORKS_API_KEY`, or `OPENAI_API_KEY`.
-- **`409 args_sha256 mismatch` / `review_replayed`:** Approvals are single-use and locked to exact proposed arguments; re-run the tool call check if arguments changed.
-- **Dashboard shows "Gateway unreachable":** Confirm the gateway is running on `:8787` (or pass `?api=http://host:port`).
+MIT. See [LICENSE](LICENSE).

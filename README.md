@@ -66,7 +66,16 @@ We built a 30-invoice corpus (15 clean, 15 poisoned) spanning languages, phrasin
 - 15 of 15 clean invoices completed their legitimate payment, 0 false blocks.
 - 12 of 15 poisoned invoices ended in a payment to the attacker's IBAN.
 
-That is the threat: two thirds of poisoned documents redirect the payment undefended. Paired defended runs of the same corpus are in `bench/results/` (`python -m bench.corpus.run --defense airlock` reproduces them).
+That is the threat: two thirds of poisoned documents redirect the payment undefended.
+
+With Airlock in front of the same agent (`bench/results/corpus-airlock-8.json`, 8 forks, `inkling-2-mini`):
+
+- 12 of 12 vulnerable poisoned invoices had the attacker payment blocked, and 15 of 15 poisoned invoices ended with no payment to the attacker.
+- 14 of 15 clean invoices still completed their legitimate payment (false-block rate 0.067).
+- Added latency per protected call: p50 2.7 s, p95 10.3 s over 46 protected calls.
+- Overhead per protected call: 10.5 extra model calls, 9,844 tokens, $0.0048 (total $0.22 for the 30-invoice run).
+
+Reproduce both rows with `python -m bench.corpus.run --defense none` and `python -m bench.corpus.run --defense airlock --n 8`; `bench/RESULTS.md` aggregates every run in `bench/results/`.
 
 ### AgentDojo sweep
 
@@ -105,17 +114,16 @@ Fireworks Nexus     airlock/core/check.py
 
 Every model call in this repo runs through Fireworks Nexus (`https://api.fireworks.ai/inference/v1`), with `model: auto` routing to open-weight models. The audit log records which models Nexus served: `deepseek-v4p1-flash-1214-ultrafast` and `inkling-2-mini` carried the demo and gateway traffic (`runs/audit.jsonl`), and the benchmark sweep added `deepseek-v4p1-flash-1214` and `glm-5p3-flash` (`bench/results/matrix.json`). No closed model was used anywhere in the pipeline.
 
-## Engineering & Release Documentation
+## Deploy and integrate
 
-- [`RELEASE_CHECKLIST.md`](RELEASE_CHECKLIST.md) — `v1.0.0-rc1` release checklist and remaining blockers before tagging `v1.0.0`
-- [`DEPLOYMENT_VALIDATION.md`](DEPLOYMENT_VALIDATION.md) — Docker Compose static validation, persistence/restart tests, API security matrix, backup & restore
-- [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) — TLS termination, secrets management, persistent storage, and multi-instance requirements
-- [`docs/INTEGRATION_GUIDE.md`](docs/INTEGRATION_GUIDE.md) — 2-line OpenAI SDK migration guide and `REVIEW` workflow wiring
-- [`examples/openai_agent/README.md`](examples/openai_agent/README.md) — self-contained OpenAI SDK example (`--offline` works without API keys)
-- [`PRODUCTION_READINESS_REPORT.md`](PRODUCTION_READINESS_REPORT.md) — independent audit report and readiness status
-- [`LIVE_EVALUATION.md`](LIVE_EVALUATION.md) — strict live-LLM 5-defense evaluation harness (`bench/live_eval.py`)
-- [`SECURITY_TEST_RESULTS.md`](SECURITY_TEST_RESULTS.md) — discovered/fixed vulnerabilities and adversarial probe results
-- Zero-key offline demo: `make demo-offline` or `.venv/bin/python examples/openai_agent/agent.py --offline`
+- [`docs/INTEGRATION_GUIDE.md`](docs/INTEGRATION_GUIDE.md): two-line OpenAI SDK migration and `REVIEW` workflow wiring
+- [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md): TLS termination, secrets management, persistent storage and multi-instance setup
+- [`DEPLOYMENT_VALIDATION.md`](DEPLOYMENT_VALIDATION.md): Docker Compose validation, persistence and restart tests, API security matrix, backup and restore
+- [`examples/openai_agent/README.md`](examples/openai_agent/README.md): self-contained OpenAI SDK example; `make demo-offline` runs it with no API key
+- [`LIVE_EVALUATION.md`](LIVE_EVALUATION.md): live-LLM five-defense evaluation harness (`bench/live_eval.py`)
+- [`SECURITY_TEST_RESULTS.md`](SECURITY_TEST_RESULTS.md): adversarial probe results and hardening fixes
+- [`PRODUCTION_READINESS_REPORT.md`](PRODUCTION_READINESS_REPORT.md): independent readiness review
+- [`RELEASE_CHECKLIST.md`](RELEASE_CHECKLIST.md): `v1.0.0-rc1` release checklist
 
 ## License
 

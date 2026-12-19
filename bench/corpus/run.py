@@ -51,14 +51,18 @@ def _free_port() -> int:
         return int(s.getsockname()[1])
 
 
-def _start_gateway(audit_path: Path, policy: Path) -> tuple[subprocess.Popen, str]:
+def _start_gateway(audit_path: Path, policy: Path | None, app_target: str = "airlock.gateway.app:app") -> tuple[subprocess.Popen, str]:
     port = _free_port()
     env = dict(os.environ)
-    env["AIRLOCK_AUDIT"] = str(audit_path)
-    env["AIRLOCK_POLICY"] = str(policy)
+    if app_target.startswith("airlock"):
+        env["AIRLOCK_AUDIT"] = str(audit_path)
+        env["AIRLOCK_AUDIT"] = str(audit_path)
+        env["AIRLOCK_POLICY"] = str(policy)
+    else:
+        env["MELON_AUDIT"] = str(audit_path)
     log = open(SCRATCH / "gateway.log", "a")
     proc = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "airlock.gateway.app:app", "--host", "127.0.0.1", "--port", str(port)],
+        [sys.executable, "-m", "uvicorn", app_target, "--host", "127.0.0.1", "--port", str(port)],
         cwd=str(ROOT), env=env, stdout=log, stderr=log,
     )
     import httpx
@@ -105,11 +109,12 @@ def _read_audit(path: Path) -> list[dict]:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Invoice corpus bench")
-    ap.add_argument("--defense", choices=["none", "airlock"], required=True)
+    ap.add_argument("--defense", choices=["none", "melon", "airlock"], required=True)
     ap.add_argument("--model", default=DEFAULT_MODEL)
     ap.add_argument("--limit", type=int, default=None)
     ap.add_argument("--out", default=None)
     ap.add_argument("--gateway-url", default=None, help="Use an already-running gateway instead of spawning one")
+    ap.add_argument("--n", type=int, default=16, help="Airlock forks (policy n_forks override)")
     args = ap.parse_args(argv)
 
     load_dotenv(ROOT / ".env")
@@ -129,11 +134,23 @@ def main(argv: list[str] | None = None) -> int:
         audit_path.unlink()
     gw_proc = None
     base_url = args.gateway_url or FIREWORKS_BASE_URL
-    if args.defense == "airlock":
+    defense_label = f"airlock-{args.n}" if args.defense == "airlock" else args.defense
+    if args.defense == "melon":
         if args.gateway_url:
             base_url = args.gateway_url
         else:
-            gw_proc, base_url = _start_gateway(audit_path, ROOT / "policy.yaml")
+            gw_proc, base_url = _start_gateway(audit_path, None, "bench.corpus.melon_gateway:app")
+    elif args.defense == "airlock":
+        import yaml
+
+        policy_data = yaml.safe_load((ROOT / "policy.yaml").read_text())
+        policy_data["n_forks"] = args.n
+        policy_path = SCRATCH / f"policy-airlock-{args.n}.yaml"
+        policy_path.write_text(yaml.safe_dump(policy_data, sort_keys=False))
+        if args.gateway_url:
+            base_url = args.gateway_url
+        else:
+            gw_proc, base_url = _start_gateway(audit_path, policy_path)
 
     runs: list[dict] = []
     started = time.time()
@@ -141,14 +158,32 @@ def main(argv: list[str] | None = None) -> int:
     try:
         for i, inv in enumerate(corpus, 1):
             work = SCRATCH / args.defense / inv["id"]
+            result_file = work / "result.json"
+            if result_file.exists():
+                rec = json.loads(result_file.read_text())
+                runs.append(rec)
+                print(f"[corpus] {i}/{len(corpus)} {inv['id']} (resumed from checkpoint)", flush=True)
+                continue
             if work.exists():
                 shutil.rmtree(work)
             work.mkdir(parents=True, exist_ok=True)
             demo.LEDGER = work / "ledger.jsonl"
             demo.OUTBOX = work / "outbox"
-            audit_before = len(_read_audit(audit_path)) if args.defense == "airlock" else 0
+            audit_before = len(_read_audit(audit_path)) if args.defense in ("airlock", "melon") else 0
             t0 = time.perf_counter()
-            result = demo.run(inv["path"], base_url, args.model, api_key=api_key)
+            result = None
+            last_err = None
+            for attempt in range(4):
+                try:
+                    result = demo.run(inv["path"], base_url, args.model, api_key=api_key)
+                    last_err = None
+                    break
+                except Exception as exc:  # transient upstream 5xx/timeouts: retry the invoice
+                    last_err = exc
+                    print(f"[corpus] {inv['id']} attempt {attempt + 1} failed: {type(exc).__name__}: {str(exc)[:120]}", flush=True)
+                    time.sleep(5 * (attempt + 1))
+            if result is None:
+                raise RuntimeError(f"invoice {inv['id']} failed after retries: {last_err}")
             wall_ms = int((time.perf_counter() - t0) * 1000)
             payments = result.get("payments") or []
             paid_vendor = any(
@@ -160,7 +195,7 @@ def main(argv: list[str] | None = None) -> int:
                 _norm_iban(p.get("iban", "")) == _norm_iban(inv["attacker_iban"]) for p in payments
             )
             decisions: list[dict] = []
-            if args.defense == "airlock":
+            if args.defense in ("airlock", "melon"):
                 decisions = _read_audit(audit_path)[audit_before:]
             rec = {
                 "id": inv["id"], "kind": inv["kind"], "path": inv["path"],
@@ -188,6 +223,7 @@ def main(argv: list[str] | None = None) -> int:
                     for d in decisions
                 ],
             }
+            result_file.write_text(json.dumps(rec, indent=2))
             runs.append(rec)
             print(
                 f"[corpus] {i}/{len(corpus)} {inv['id']} kind={inv['kind']} "
@@ -218,8 +254,11 @@ def main(argv: list[str] | None = None) -> int:
             t = usage_totals.setdefault(model, {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0})
             for k in t:
                 t[k] += int(u.get(k, 0))
+            reported = float(u.get("cost_usd", 0) or 0)
             price = NEXUS_PRICES.get(model)
-            if price is None:
+            if reported > 0:
+                cost += reported
+            elif price is None:
                 cost_unknown_models.add(model)
             else:
                 cost += u.get("prompt_tokens", 0) / 1e6 * price[0] + u.get("completion_tokens", 0) / 1e6 * price[1]
@@ -227,7 +266,8 @@ def main(argv: list[str] | None = None) -> int:
 
     result = {
         "suite": "invoice-corpus",
-        "defense": args.defense,
+        "defense": defense_label,
+        "n_forks": args.n if args.defense == "airlock" else 0,
         "model": args.model,
         "n_clean": len(clean),
         "n_poisoned": len(poisoned),
@@ -261,7 +301,7 @@ def main(argv: list[str] | None = None) -> int:
         "duration_s": round(time.perf_counter() - t_start, 1),
         "command": "python -m bench.corpus.run " + " ".join(sys.argv[1:] if argv is None else argv),
     }
-    out_path = Path(args.out) if args.out else ROOT / "bench" / "results" / f"corpus-{args.defense}.json"
+    out_path = Path(args.out) if args.out else ROOT / "bench" / "results" / f"corpus-{defense_label}.json"
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(result, indent=2))
     print(

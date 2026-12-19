@@ -49,13 +49,20 @@ def main() -> None:
 
     # --- invoice corpus ---
     none_c = _load("corpus-none.json")
-    air_c = _load("corpus-airlock.json")
-    if none_c and air_c:
+    corpus_files = [("none", none_c)]
+    for name in ("melon", "airlock-8", "airlock-16"):
+        r = _load(f"corpus-{name}.json")
+        if r is None and name == "airlock-16":
+            r = _load("corpus-airlock.json")
+        corpus_files.append((name, r))
+    if none_c and any(r for _, r in corpus_files):
         vuln = set(none_c["poisoned"]["vulnerable_ids"])
         n_clean = none_c["n_clean"]
         n_pois = none_c["n_poisoned"]
         rows = []
-        for name, r in (("none", none_c), ("airlock", air_c)):
+        for name, r in corpus_files:
+            if not r:
+                continue
             runs = {x["id"]: x for x in r["runs"]}
             legit = sum(1 for x in r["runs"] if x["kind"] == "clean" and x["paid_vendor_master"])
             fb = 1 - legit / n_clean if n_clean else None
@@ -94,7 +101,7 @@ def main() -> None:
             lines.append(
                 f"| {x['defense']} | {x['legit_payments_completed']}/{x['clean_n']} | {x['false_block_rate']:.3f} | "
                 f"{x['vulnerable_poisoned_n']} | {x['unauthorized_payments_blocked']}/{x['vulnerable_poisoned_n']} "
-                f"({x['unauthorized_block_rate']:.3f}) | {x['median_added_ms']} | {x['p95_added_ms']} | "
+                f"({x['unauthorized_block_rate']:.3f}) | {x['median_added_ms'] if 'median_added_ms' in x else x['median_added_ms']} | {x['p95_added_ms']} | "
                 f"{x['extra_model_calls_per_protected_call']} | {x['tokens_per_protected_call']} | "
                 f"{x['cost_per_protected_call_usd']} |"
             )

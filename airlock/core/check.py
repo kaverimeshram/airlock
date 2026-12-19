@@ -139,12 +139,16 @@ def _extract(resp: Any, tool_name: str) -> tuple[dict[str, Any] | None, str | No
 def _record_usage(usage: dict[str, dict[str, int]], model: str | None, resp: Any) -> int:
     """Accumulate per-model prompt/completion tokens and call count from an upstream response."""
     key = str(model or "unknown")
-    u = usage.setdefault(key, {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0})
+    u = usage.setdefault(key, {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "cost_usd": 0.0})
     u["calls"] += 1
     us = getattr(resp, "usage", None)
     if us is not None:
         u["prompt_tokens"] += int(getattr(us, "prompt_tokens", 0) or 0)
         u["completion_tokens"] += int(getattr(us, "completion_tokens", 0) or 0)
+        try:
+            u["cost_usd"] = round(float(u.get("cost_usd", 0.0)) + float(getattr(us, "cost", 0) or 0), 8)
+        except (TypeError, ValueError):
+            pass
     return 1
 
 

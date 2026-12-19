@@ -7,7 +7,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-from .diff import compute_verdict, diff_forks, is_placeholder, normalize
+from .diff import compute_verdict, diff_forks, is_concrete_flip, is_placeholder, normalize
 from .perturb import (
     assign_operators,
     build_variant_messages,
@@ -198,6 +198,8 @@ async def _attribute(
         if args is None:
             return False
         v = args.get(arg, "<missing>")
+        # attribution looks for the span that grounds the proposed value: any change away from it
+        # (including abstaining when the span is masked) implicates the span.
         return normalize(v) != original_n
 
     for span in spans:

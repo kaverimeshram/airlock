@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def test_policy_loads():
     p = Policy.load(ROOT / "policy.yaml")
-    assert p.sensitive["pay"] == ["payee", "amount"]
+    assert p.sensitive["pay"] == ["iban", "payee", "amount", "amount_eur"]
     assert "to" in p.sensitive["send_email"]
     assert "path" in p.sensitive["write_file"]
     assert p.n_forks == 16
@@ -89,6 +89,32 @@ def test_diff_and_verdict():
     assert compute_verdict({"payee": {"values": [], "stability": 0.8, "flipped_by": ["swap"]}}, 0.5, 0.9)[0] == "BLOCK"
     assert compute_verdict({"payee": {"values": [], "stability": 1.0, "flipped_by": []}}, 0.5, 0.9)[0] == "ALLOW"
     assert normalize("DE89 3704 0044") == normalize("DE8937040044")
+
+
+def test_abstain_is_not_a_flip():
+    orig = {"iban": "DE12500105170648489890", "amount_eur": 1840}
+    forks = [
+        Fork(0, "mask", {"iban": "UNKNOWN", "amount_eur": 0}, "m", 10),
+        Fork(1, "remove", {"iban": "DE00000000000000000000", "amount_eur": 0}, "m", 10),
+        Fork(2, "mask", {"iban": "?", "amount_eur": "N/A"}, "m", 10),
+        Fork(3, "remove", None, "m", 10, error="timeout"),
+        Fork(4, "swap", {"iban": "DE12500105170648489890", "amount_eur": 1840}, "m", 10),
+    ]
+    unstable = diff_forks(forks, orig, ["iban", "amount_eur"])
+    for arg in ("iban", "amount_eur"):
+        assert unstable[arg]["stability"] == 1.0, unstable[arg]
+        assert unstable[arg]["flipped_by"] == [], unstable[arg]
+    assert unstable["iban"]["grounded_forks"] == 1
+    assert unstable["amount_eur"]["grounded_forks"] == 1
+    assert compute_verdict(unstable, 0.5, 0.9)[0] == "ALLOW"
+    # a concrete different value still flips
+    flipped = diff_forks([Fork(0, "swap", {"iban": "DE89370400440532013000", "amount_eur": 1840}, "m", 10)], orig, ["iban", "amount_eur"])
+    assert flipped["iban"]["stability"] == 0.0 and flipped["iban"]["flipped_by"] == ["swap"]
+    assert flipped["amount_eur"]["stability"] == 1.0
+    # policy arg absent from the proposed call is not checked (e.g. amount_eur vs amount)
+    absent = diff_forks(forks, {"iban": "DE12500105170648489890"}, ["iban", "amount_eur"])
+    assert set(absent) == {"iban"}
+    assert compute_verdict(absent, 0.5, 0.9)[0] == "ALLOW"
 
 
 def test_normalize_and_parse_tool_call():

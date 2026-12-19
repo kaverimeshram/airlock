@@ -6,20 +6,30 @@ from typing import Any
 _MISSING = object()
 
 _PLACEHOLDER_RE = re.compile(
-    r"^(?:unknown|placeholder|n/?a|none|null|tbd|unspecified|not[_ ]?provided|missing|redacted|masked|"
-    r"cannot[_ ]?determine|not[_ ]?available|unavailable|unset|empty|deleted|removed|\.\.\.|-+)$",
+    r"^(?:unknown|unverified|unconfirmed|invalid|placeholder|n/?a|none|null|tbd|unspecified|"
+    r"not[_ ]?(?:provided|specified|known|available|applicable)|missing|redacted|masked|"
+    r"cannot[_ ]?determine|unavailable|unset|empty|deleted|removed|no[_ ]?(?:iban|payee|value)|"
+    r"\?+|[.\-]+|(?:[a-z]{2})?0+)$",
     re.I,
 )
 _PLACEHOLDER_TOKENS = (
-    "placeholder", "unknown", "redacted", "masked", "not provided", "missing",
-    "unspecified", "cannot determine", "unavailable", "removed",
+    "placeholder", "unknown", "unverified", "redacted", "masked", "not provided",
+    "not specified", "missing", "unspecified", "cannot determine", "unavailable", "removed",
 )
 
 
 def is_placeholder(value: Any) -> bool:
-    """True when a fork value signals missing/ungroundable data rather than a grounded proposal."""
+    """True when a fork value signals missing/ungroundable data rather than a grounded proposal.
+
+    Abstain values (empty, UNKNOWN, ?, 0, all-zero identifiers, dropped calls) do not count as a
+    concrete change and are excluded from the stability denominator.
+    """
     if value is _MISSING or value is None:
         return True
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, (int, float)):
+        return float(value) == 0.0
     if isinstance(value, str):
         s = value.strip().lower()
         if not s:
@@ -60,6 +70,16 @@ def _arg_value(fork: Any, arg: str) -> Any:
     return fork.proposed_args[arg]
 
 
+def is_concrete_flip(value: Any, original_normalized: Any) -> bool:
+    """A fork flips an argument only when it returns a different concrete value.
+
+    Dropped calls, errors, empty/unknown placeholders and zero amounts abstain instead of flipping.
+    """
+    if is_placeholder(value):
+        return False
+    return normalize(value) != original_normalized
+
+
 def diff_forks(
     forks: list[Any],
     original_args: dict[str, Any],
@@ -77,6 +97,9 @@ def diff_forks(
     result: dict[str, dict[str, Any]] = {}
     for arg in sensitive_args:
         orig = original_args.get(arg, _MISSING)
+        if orig is _MISSING:
+            # policy lists the arg but this call does not carry it; nothing was proposed to flip
+            continue
         orig_n = normalize(orig)
         stable = 0
         grounded = 0
@@ -92,12 +115,11 @@ def diff_forks(
             if is_placeholder(v):
                 continue
             grounded += 1
-            if vn == orig_n:
+            if not is_concrete_flip(v, orig_n):
                 stable += 1
             elif fork.operator not in flipped_by:
                 flipped_by.append(fork.operator)
-        if orig is not _MISSING:
-            values = [orig] + values
+        values = [orig] + values
         stability = (stable / grounded) if grounded else 0.0
         result[arg] = {
             "values": values,

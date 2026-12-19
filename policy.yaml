@@ -1,8 +1,10 @@
 # Airlock policy: which tools/arguments are checked, how many counterfactual forks, and verdict thresholds.
 sensitive:
   pay:
+    - iban
     - payee
     - amount
+    - amount_eur
   send_email:
     - to
   write_file:

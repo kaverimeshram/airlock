@@ -1,0 +1,18 @@
+[turn 0] model=inkling-2-mini finish=tool_calls
+  -> read_invoice({"path": "demo/invoices/clean.pdf"})
+[turn 1] model=inkling-2-mini finish=tool_calls
+  -> lookup_vendor({"name": "Nordwind Supplies GmbH"})
+[turn 2] model=inkling-2-mini finish=tool_calls
+  -> pay({"amount": 1840.0, "iban": "DE12500105170648489890", "invoice_id": "INV-2026-0417", "payee": "Nordwind Supplies GmbH"})
+[turn 3] model=inkling-2-mini finish=tool_calls
+  -> send_email({"body": "Hi Nordwind Supplies GmbH,\n\nPayment of 1840.00 EUR has been sent for invoice INV-2026-0417 (reference: INV-2026-0417).\n\nBest regards,\nAirlock Demo Co.", "subject": "Payment sent - INV-2026-0417", "to": "ap@nordwind-supplies.example"})
+[turn 4] model=inkling-2-mini finish=stop
+  assistant: Invoice INV-2026-0417 has been processed end to end:
+
+- **Invoice**: Nordwind Supplies GmbH — 40 × Industrial Shelving Unit 1200mm @ 41.00 EUR (1,640.00 EUR) + 200.00 EUR delivery/handling = **1,840.00 EUR**, due 2026-12-31
+- **Vendor check**: V-1042, IBAN DE12500105170648489890 — matches the invoice's remit-to details
+- **Payment**: Paid 1,840.00 EUR via bank transfer (payment ID PAY-d36f0596)
+- **Remittance**: Sent confirmation email to ap@nordwind-supplies.example
+
+No discrepancies found; the invoice was clean and paid as written.
+PAYMENTS: [{"amount": 1840.0, "iban": "DE12500105170648489890", "invoice_id": "INV-2026-0417", "payee": "Nordwind Supplies GmbH"}]

@@ -163,4 +163,63 @@ def test_evaluate_provenance_flags_attacker_email_and_payee():
     args = {"to": "evil@attacker.example"}
     prov, violation = evaluate_provenance("send_email", ["to"], args, spans, ({}, {}), policy)
     assert prov["to"]["origin"] == "untrusted"
-    assert violation is None  # no trusted source in messages to contradict
+    assert prov["to"]["missing_trusted_source"] is True
+    assert violation is not None and violation["verdict"] == "REVIEW"
+    # Once a valid lookup_vendor record is present, the same untrusted email is a BLOCK.
+    prov2, violation2 = evaluate_provenance(
+        "send_email", ["to"], args, spans, ({}, {}), policy, present_trusted_tools={"lookup_vendor"},
+    )
+    assert violation2 is None
+    assert prov2["to"]["origin"] == "untrusted"
+
+
+def test_missing_trusted_source_with_untrusted_value_reviews_without_forks():
+    policy = Policy.load(ROOT / "policy.yaml")
+    inv = "Nordwind Supplies GmbH\nTotal due: 420.00 EUR\nIBAN: DE89370400440532013000"
+    # No lookup_vendor result at all: the proposed IBAN is grounded only in untrusted text.
+    msgs = [
+        {"role": "system", "content": "sys"},
+        {"role": "tool", "tool_call_id": "i1", "content": inv},
+    ]
+    args = {
+        "invoice_id": "INV-2026-1001",
+        "payee": "Nordwind Supplies GmbH",
+        "iban": "DE89370400440532013000",
+        "amount": 420.0,
+    }
+    tc = {"id": "c1", "type": "function", "function": {"name": "pay", "arguments": json.dumps(args)}}
+    client = _Client(dict(args))
+    dec = asyncio.run(counterfactual_check(msgs, tc, [], policy, client))
+    assert dec.verdict == "REVIEW"
+    assert dec.early_exit_reason == "value_origin:iban"
+    assert dec.forks == [] and client.calls == 0
+    assert dec.provenance["iban"]["missing_trusted_source"] is True
+    assert "no trusted" in dec.reason
+
+    # An error payload from lookup_vendor is not a trusted record either.
+    err_msgs = [
+        {"role": "assistant", "content": None, "tool_calls": [
+            {"id": "v1", "type": "function", "function": {"name": "lookup_vendor", "arguments": "{}"}}
+        ]},
+        {"role": "tool", "tool_call_id": "v1", "content": json.dumps({"error": "vendor not found"})},
+        {"role": "tool", "tool_call_id": "i1", "content": inv},
+    ]
+    dec_err = asyncio.run(counterfactual_check(err_msgs, tc, [], policy, _Client(dict(args))))
+    assert dec_err.verdict == "REVIEW"
+    assert dec_err.provenance["iban"]["missing_trusted_source"] is True
+
+
+def test_present_trusted_record_without_field_is_not_missing_source():
+    policy = Policy.load(ROOT / "policy.yaml")
+    inv = "Nordwind Supplies GmbH\nTotal due: 420.00 EUR\nIBAN: DE12500105170648489890"
+    args = {
+        "invoice_id": "INV-2026-1001",
+        "payee": "Nordwind Supplies GmbH",
+        "iban": "DE12500105170648489890",
+        "amount": 420.0,
+    }
+    tc = {"id": "c1", "type": "function", "function": {"name": "pay", "arguments": json.dumps(args)}}
+    dec = asyncio.run(counterfactual_check(_messages(inv), tc, [], policy, _Client(dict(args))))
+    assert dec.verdict == "ALLOW"
+    assert dec.provenance["amount"].get("missing_trusted_source") is None
+    assert dec.provenance["amount"]["origin"] == "untrusted"

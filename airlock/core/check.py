@@ -493,6 +493,34 @@ def _find_anchor_sources(
     return match_one(value)
 
 
+def _present_trusted_tools(messages: list[dict[str, Any]], policy: Any) -> set[str]:
+    """Trusted tool names that produced at least one valid structured (non-error) result in context."""
+    trusted = set(getattr(policy, "trusted_tools", ()) or ())
+    if not trusted:
+        return set()
+    tool_names = tool_names_by_call_id(messages)
+    present: set[str] = set()
+    for msg in messages:
+        if msg.get("role") != "tool" or msg.get("untrusted") is True:
+            continue
+        tool_name = tool_names.get(str(msg.get("tool_call_id")))
+        if tool_name not in trusted:
+            continue
+        content = msg.get("content")
+        if isinstance(content, (dict, list)):
+            parsed: Any = content
+        elif isinstance(content, str) and content.strip()[:1] in ("{", "["):
+            parsed, ok = _loads_strict_json(content.strip())
+            if not ok:
+                continue
+        else:
+            continue
+        if isinstance(parsed, dict) and parsed.get("error"):
+            continue
+        present.add(tool_name)
+    return present
+
+
 def _pick_target(unstable_args: dict[str, dict[str, Any]], forks: list[Fork], original_args: dict[str, Any]):
     candidates = [
         (arg, info)
@@ -727,6 +755,7 @@ async def counterfactual_check(
     # deterministically, with no forks.
     provenance, origin_violation = evaluate_provenance(
         tool_name, checked_args, original_args, spans, anchor_index, policy,
+        _present_trusted_tools(messages, policy),
     )
     if origin_violation is not None:
         bad_arg = origin_violation["arg"]

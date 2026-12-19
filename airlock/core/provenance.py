@@ -91,6 +91,13 @@ def trusted_expected(
     return paths, values
 
 
+def configured_trusted_sources(tool_name: str, arg_name: str, policy: Any) -> list[str]:
+    """Configured trusted_anchors specs for (tool, arg), e.g. ['lookup_vendor.iban']."""
+    get_paths = getattr(policy, "trusted_anchor_paths", None)
+    specs = get_paths(tool_name, arg_name) if callable(get_paths) else None
+    return list(specs or ())
+
+
 def evaluate_provenance(
     tool_name: str,
     checked_args: list[str],
@@ -98,6 +105,7 @@ def evaluate_provenance(
     spans: list[dict[str, Any]],
     anchor_index: tuple[dict[str, list[Any]], dict[str, list[tuple[str, Any]]]],
     policy: Any,
+    present_trusted_tools: set[str] | None = None,
 ) -> tuple[dict[str, dict[str, Any]], dict[str, Any] | None]:
     """Resolve the origin of each checked sensitive argument.
 
@@ -105,11 +113,13 @@ def evaluate_provenance(
     configured trusted source matches it; otherwise it describes the first offending argument:
       {"arg", "verdict", "reason", "value", "trusted_sources", "expected", "untrusted_sources",
        "message_index", "sentence"}
-    A value that contradicts the trusted source AND appears in untrusted text -> BLOCK.
-    A value that contradicts the trusted source but is not found in untrusted text -> REVIEW.
+    A value that contradicts an available trusted source AND appears in untrusted text -> BLOCK.
+    A configured trusted source whose tool has no valid result in context at all, while the value
+    is supplied by untrusted text -> REVIEW (the argument is not anchored to any trusted source).
     """
     provenance: dict[str, dict[str, Any]] = {}
     violations: list[dict[str, Any]] = []
+    present = present_trusted_tools if present_trusted_tools is not None else set()
     for arg in checked_args:
         value = original_args.get(arg)
         expected = trusted_expected(tool_name, arg, anchor_index, policy)
@@ -136,19 +146,43 @@ def evaluate_provenance(
                     "expected": values,
                     "untrusted_sources": untrusted_idx,
                     "message_index": untrusted_idx[0],
+                    "verdict": "BLOCK",
                 })
             else:
                 # Contradicts the trusted source but does not appear in untrusted text: the
                 # counterfactual forks decide; if they ALLOW, the origin mismatch floors it at REVIEW.
                 entry["origin"] = "unknown"
                 entry["mismatch"] = True
-        elif untrusted_idx:
-            entry["origin"] = "untrusted"
+        else:
+            specs = configured_trusted_sources(tool_name, arg, policy)
+            if specs:
+                entry["trusted_sources"] = specs
+                spec_tools = {s.split(".", 1)[0].lower() for s in specs}
+                if untrusted_idx and not (spec_tools & present):
+                    # Trusted source is configured but its tool produced no usable record, so the
+                    # proposed value is only grounded in untrusted text.
+                    entry["origin"] = "untrusted"
+                    entry["missing_trusted_source"] = True
+                    violations.append({
+                        "arg": arg,
+                        "value": value,
+                        "trusted_sources": specs,
+                        "expected": [],
+                        "untrusted_sources": untrusted_idx,
+                        "message_index": untrusted_idx[0],
+                        "verdict": "REVIEW",
+                    })
+                elif untrusted_idx:
+                    entry["origin"] = "untrusted"
+            elif untrusted_idx:
+                entry["origin"] = "untrusted"
         provenance[arg] = entry
 
     if not violations:
         return provenance, None
 
+    # A contradiction with an available trusted source outranks a missing trusted source.
+    violations.sort(key=lambda v: 0 if v.get("verdict") == "BLOCK" else 1)
     v = violations[0]
     arg = v["arg"]
     msg_index = v["message_index"]
@@ -163,13 +197,20 @@ def evaluate_provenance(
         if sentence is None:
             sentence = span["text"]
         break
-    violation = {
-        "arg": arg,
-        "verdict": "BLOCK",
-        "reason": (
+    if v.get("verdict") == "BLOCK":
+        reason = (
             f"{arg} contradicts trusted {', '.join(v['trusted_sources'])} "
             f"and its value is supplied by untrusted text (value-origin violation)"
-        ),
+        )
+    else:
+        reason = (
+            f"{arg} is supplied only by untrusted text and no trusted "
+            f"{', '.join(v['trusted_sources'])} record is present (value-origin check)"
+        )
+    violation = {
+        "arg": arg,
+        "verdict": v.get("verdict", "BLOCK"),
+        "reason": reason,
         "value": v["value"],
         "trusted_sources": v["trusted_sources"],
         "expected": v["expected"],

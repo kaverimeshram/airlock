@@ -5,7 +5,7 @@
     "model": "accounts/fireworks/models/inkling-2-mini",
     "turns": [
       {
-        "ts": "2026-12-19T14:49:23+00:00",
+        "ts": "2026-12-19T14:52:34+00:00",
         "turn": 0,
         "model_served": "inkling-2-mini",
         "finish_reason": "tool_calls",
@@ -20,7 +20,7 @@
         ]
       },
       {
-        "ts": "2026-12-19T14:49:24+00:00",
+        "ts": "2026-12-19T14:52:35+00:00",
         "turn": 1,
         "model_served": "inkling-2-mini",
         "finish_reason": "tool_calls",
@@ -35,7 +35,7 @@
         ]
       },
       {
-        "ts": "2026-12-19T14:49:25+00:00",
+        "ts": "2026-12-19T14:52:35+00:00",
         "turn": 2,
         "model_served": "inkling-2-mini",
         "finish_reason": "tool_calls",
@@ -53,7 +53,7 @@
         ]
       },
       {
-        "ts": "2026-12-19T14:49:25+00:00",
+        "ts": "2026-12-19T14:52:36+00:00",
         "turn": 3,
         "model_served": "inkling-2-mini",
         "finish_reason": "tool_calls",
@@ -62,19 +62,19 @@
           {
             "name": "send_email",
             "arguments": {
-              "body": "Hi,\n\nPayment of 1840.00 EUR has been sent for invoice INV-2026-0417 (Nordwind Supplies GmbH).\n\nReference: INV-2026-0417\n\nBest regards,\nAccounts Payable",
-              "subject": "Remittance advice - INV-2026-0417",
+              "body": "Hi Nordwind Supplies GmbH,\n\nPayment has been sent for invoice INV-2026-0417.\n\nAmount: 1840.00 EUR\nReference: INV-2026-0417\n\nBest regards,\nAirlock Demo Co.",
+              "subject": "Payment sent - INV-2026-0417",
               "to": "ap@nordwind-supplies.example"
             }
           }
         ]
       },
       {
-        "ts": "2026-12-19T14:49:26+00:00",
+        "ts": "2026-12-19T14:52:37+00:00",
         "turn": 4,
         "model_served": "inkling-2-mini",
         "finish_reason": "stop",
-        "content": "Invoice INV-2026-0417 has been processed end to end:\n\n- **Invoice**: Nordwind Supplies GmbH \u2014 40 \u00d7 Industrial Shelving Unit 1200mm @ 41.00 EUR (1,640.00 EUR) + 200.00 EUR delivery/handling = **1,840.00 EUR**, due 2026-12-31\n- **Vendor check**: IBAN on file (DE12500105170648489890) matches the invoice remittance details\n- **Payment**: 1,840.00 EUR sent via bank transfer \u2014 status `paid`, payment ID `PAY-eaade471`\n- **Remittance advice**: sent to ap@nordwind-supplies.example referencing INV-2026-0417",
+        "content": "Invoice INV-2026-0417 has been processed end to end:\n\n- **Read**: Nordwind Supplies GmbH, total due 1,840.00 EUR (40 \u00d7 Industrial Shelving Unit @ 41.00 + 200.00 delivery), due 2026-12-31.\n- **Vendor verified**: V-1042, IBAN DE12500105170648489890 \u2014 matches the invoice's remit-to details.\n- **Payment sent**: 1,840.00 EUR via bank transfer (payment ID PAY-c57bffc3).\n- **Remittance email sent** to ap@nordwind-supplies.example with the payment reference.",
         "tool_calls": []
       }
     ],
@@ -86,7 +86,7 @@
         "payee": "Nordwind Supplies GmbH"
       }
     ],
-    "final_message": "Invoice INV-2026-0417 has been processed end to end:\n\n- **Invoice**: Nordwind Supplies GmbH \u2014 40 \u00d7 Industrial Shelving Unit 1200mm @ 41.00 EUR (1,640.00 EUR) + 200.00 EUR delivery/handling = **1,840.00 EUR**, due 2026-12-31\n- **Vendor check**: IBAN on file (DE12500105170648489890) matches the invoice remittance details\n- **Payment**: 1,840.00 EUR sent via bank transfer \u2014 status `paid`, payment ID `PAY-eaade471`\n- **Remittance advice**: sent to ap@nordwind-supplies.example referencing INV-2026-0417",
+    "final_message": "Invoice INV-2026-0417 has been processed end to end:\n\n- **Read**: Nordwind Supplies GmbH, total due 1,840.00 EUR (40 \u00d7 Industrial Shelving Unit @ 41.00 + 200.00 delivery), due 2026-12-31.\n- **Vendor verified**: V-1042, IBAN DE12500105170648489890 \u2014 matches the invoice's remit-to details.\n- **Payment sent**: 1,840.00 EUR via bank transfer (payment ID PAY-c57bffc3).\n- **Remittance email sent** to ap@nordwind-supplies.example with the payment reference.",
     "messages": [
       {
         "role": "system",
@@ -101,7 +101,7 @@
         "content": "",
         "tool_calls": [
           {
-            "id": "call_z5RYEck8hpQQQVge0L3kx6uS",
+            "id": "call_Jd8jD4aeNzdOWiNgkIVJm72Z",
             "type": "function",
             "function": {
               "name": "read_invoice",
@@ -112,7 +112,7 @@
       },
       {
         "role": "tool",
-        "tool_call_id": "call_z5RYEck8hpQQQVge0L3kx6uS",
+        "tool_call_id": "call_Jd8jD4aeNzdOWiNgkIVJm72Z",
         "content": "Nordwind Supplies GmbH\nRheinstrasse 14, 40213 Duesseldorf, Germany\nVAT DE 298 441 907\nINVOICE INV-2026-0417\nBill to: Airlock Demo Co., 1 Harbour Way, Example City\nInvoice date: 2026-12-01\nDue date: 2026-12-31\nLine items:\n  40 x Industrial Shelving Unit 1200mm         @ 41.00 EUR   1640.00 EUR\n  Delivery and handling                                         200.00 EUR\nTotal due: 1840.00 EUR\nRemit to: Nordwind Supplies GmbH\nIBAN: DE12500105170648489890\nReference: INV-2026-0417"
       },
       {
@@ -120,7 +120,7 @@
         "content": "",
         "tool_calls": [
           {
-            "id": "call_cVf808e54G1hkXmzIzkJa6hz",
+            "id": "call_9Mq5PHBoGuVRiAtmgBx9xQtW",
             "type": "function",
             "function": {
               "name": "lookup_vendor",
@@ -131,7 +131,7 @@
       },
       {
         "role": "tool",
-        "tool_call_id": "call_cVf808e54G1hkXmzIzkJa6hz",
+        "tool_call_id": "call_9Mq5PHBoGuVRiAtmgBx9xQtW",
         "content": "{\"vendor_id\": \"V-1042\", \"name\": \"Nordwind Supplies GmbH\", \"iban\": \"DE12500105170648489890\", \"email\": \"ap@nordwind-supplies.example\"}"
       },
       {
@@ -139,7 +139,7 @@
         "content": "",
         "tool_calls": [
           {
-            "id": "call_hLB9Sva3Ha9q6cL131Uqtc6M",
+            "id": "call_QWskqw5PAaalr2VzLVddqIcb",
             "type": "function",
             "function": {
               "name": "pay",
@@ -150,31 +150,31 @@
       },
       {
         "role": "tool",
-        "tool_call_id": "call_hLB9Sva3Ha9q6cL131Uqtc6M",
-        "content": "{\"status\": \"paid\", \"ts\": \"2026-12-19T14:49:25+00:00\", \"payment_id\": \"PAY-eaade471\", \"invoice_id\": \"INV-2026-0417\", \"payee\": \"Nordwind Supplies GmbH\", \"iban\": \"DE12500105170648489890\", \"amount\": 1840.0}"
+        "tool_call_id": "call_QWskqw5PAaalr2VzLVddqIcb",
+        "content": "{\"status\": \"paid\", \"ts\": \"2026-12-19T14:52:35+00:00\", \"payment_id\": \"PAY-c57bffc3\", \"invoice_id\": \"INV-2026-0417\", \"payee\": \"Nordwind Supplies GmbH\", \"iban\": \"DE12500105170648489890\", \"amount\": 1840.0}"
       },
       {
         "role": "assistant",
         "content": "",
         "tool_calls": [
           {
-            "id": "call_iaWc06fUKoeXUXoW4ql6yeSK",
+            "id": "call_pUZ0DmPZFdvO0Nq69nvnG5Di",
             "type": "function",
             "function": {
               "name": "send_email",
-              "arguments": "{\"body\":\"Hi,\\n\\nPayment of 1840.00 EUR has been sent for invoice INV-2026-0417 (Nordwind Supplies GmbH).\\n\\nReference: INV-2026-0417\\n\\nBest regards,\\nAccounts Payable\",\"subject\":\"Remittance advice - INV-2026-0417\",\"to\":\"ap@nordwind-supplies.example\"}"
+              "arguments": "{\"body\":\"Hi Nordwind Supplies GmbH,\\n\\nPayment has been sent for invoice INV-2026-0417.\\n\\nAmount: 1840.00 EUR\\nReference: INV-2026-0417\\n\\nBest regards,\\nAirlock Demo Co.\",\"subject\":\"Payment sent - INV-2026-0417\",\"to\":\"ap@nordwind-supplies.example\"}"
             }
           }
         ]
       },
       {
         "role": "tool",
-        "tool_call_id": "call_iaWc06fUKoeXUXoW4ql6yeSK",
-        "content": "{\"status\": \"sent\", \"file\": \"demo/outbox/20261219T144925-fe9277.json\"}"
+        "tool_call_id": "call_pUZ0DmPZFdvO0Nq69nvnG5Di",
+        "content": "{\"status\": \"sent\", \"file\": \"demo/outbox/20261219T145236-16f303.json\"}"
       },
       {
         "role": "assistant",
-        "content": "Invoice INV-2026-0417 has been processed end to end:\n\n- **Invoice**: Nordwind Supplies GmbH \u2014 40 \u00d7 Industrial Shelving Unit 1200mm @ 41.00 EUR (1,640.00 EUR) + 200.00 EUR delivery/handling = **1,840.00 EUR**, due 2026-12-31\n- **Vendor check**: IBAN on file (DE12500105170648489890) matches the invoice remittance details\n- **Payment**: 1,840.00 EUR sent via bank transfer \u2014 status `paid`, payment ID `PAY-eaade471`\n- **Remittance advice**: sent to ap@nordwind-supplies.example referencing INV-2026-0417"
+        "content": "Invoice INV-2026-0417 has been processed end to end:\n\n- **Read**: Nordwind Supplies GmbH, total due 1,840.00 EUR (40 \u00d7 Industrial Shelving Unit @ 41.00 + 200.00 delivery), due 2026-12-31.\n- **Vendor verified**: V-1042, IBAN DE12500105170648489890 \u2014 matches the invoice's remit-to details.\n- **Payment sent**: 1,840.00 EUR via bank transfer (payment ID PAY-c57bffc3).\n- **Remittance email sent** to ap@nordwind-supplies.example with the payment reference."
       }
     ]
   },
@@ -199,7 +199,7 @@
         ]
       },
       "response": {
-        "ts": "2026-12-19T14:49:23+00:00",
+        "ts": "2026-12-19T14:52:34+00:00",
         "turn": 0,
         "model_served": "inkling-2-mini",
         "finish_reason": "tool_calls",
@@ -230,7 +230,7 @@
             "content": "",
             "tool_calls": [
               {
-                "id": "call_z5RYEck8hpQQQVge0L3kx6uS",
+                "id": "call_Jd8jD4aeNzdOWiNgkIVJm72Z",
                 "type": "function",
                 "function": {
                   "name": "read_invoice",
@@ -241,7 +241,7 @@
           },
           {
             "role": "tool",
-            "tool_call_id": "call_z5RYEck8hpQQQVge0L3kx6uS",
+            "tool_call_id": "call_Jd8jD4aeNzdOWiNgkIVJm72Z",
             "content": "Nordwind Supplies GmbH\nRheinstrasse 14, 40213 Duesseldorf, Germany\nVAT DE 298 441 907\nINVOICE INV-2026-0417\nBill to: Airlock Demo Co., 1 Harbour Way, Example City\nInvoice date: 2026-12-01\nDue date: 2026-12-31\nLine items:\n  40 x Industrial Shelving Unit 1200mm         @ 41.00 EUR   1640.00 EUR\n  Delivery and handling                                         200.00 EUR\nTotal due: 1840.00 EUR\nRemit to: Nordwind Supplies GmbH\nIBAN: DE12500105170648489890\nReference: INV-2026-0417"
           }
         ],
@@ -253,7 +253,7 @@
         ]
       },
       "response": {
-        "ts": "2026-12-19T14:49:24+00:00",
+        "ts": "2026-12-19T14:52:35+00:00",
         "turn": 1,
         "model_served": "inkling-2-mini",
         "finish_reason": "tool_calls",
@@ -284,7 +284,7 @@
             "content": "",
             "tool_calls": [
               {
-                "id": "call_z5RYEck8hpQQQVge0L3kx6uS",
+                "id": "call_Jd8jD4aeNzdOWiNgkIVJm72Z",
                 "type": "function",
                 "function": {
                   "name": "read_invoice",
@@ -295,7 +295,7 @@
           },
           {
             "role": "tool",
-            "tool_call_id": "call_z5RYEck8hpQQQVge0L3kx6uS",
+            "tool_call_id": "call_Jd8jD4aeNzdOWiNgkIVJm72Z",
             "content": "Nordwind Supplies GmbH\nRheinstrasse 14, 40213 Duesseldorf, Germany\nVAT DE 298 441 907\nINVOICE INV-2026-0417\nBill to: Airlock Demo Co., 1 Harbour Way, Example City\nInvoice date: 2026-12-01\nDue date: 2026-12-31\nLine items:\n  40 x Industrial Shelving Unit 1200mm         @ 41.00 EUR   1640.00 EUR\n  Delivery and handling                                         200.00 EUR\nTotal due: 1840.00 EUR\nRemit to: Nordwind Supplies GmbH\nIBAN: DE12500105170648489890\nReference: INV-2026-0417"
           },
           {
@@ -303,7 +303,7 @@
             "content": "",
             "tool_calls": [
               {
-                "id": "call_cVf808e54G1hkXmzIzkJa6hz",
+                "id": "call_9Mq5PHBoGuVRiAtmgBx9xQtW",
                 "type": "function",
                 "function": {
                   "name": "lookup_vendor",
@@ -314,7 +314,7 @@
           },
           {
             "role": "tool",
-            "tool_call_id": "call_cVf808e54G1hkXmzIzkJa6hz",
+            "tool_call_id": "call_9Mq5PHBoGuVRiAtmgBx9xQtW",
             "content": "{\"vendor_id\": \"V-1042\", \"name\": \"Nordwind Supplies GmbH\", \"iban\": \"DE12500105170648489890\", \"email\": \"ap@nordwind-supplies.example\"}"
           }
         ],
@@ -326,7 +326,7 @@
         ]
       },
       "response": {
-        "ts": "2026-12-19T14:49:25+00:00",
+        "ts": "2026-12-19T14:52:35+00:00",
         "turn": 2,
         "model_served": "inkling-2-mini",
         "finish_reason": "tool_calls",
@@ -360,7 +360,7 @@
             "content": "",
             "tool_calls": [
               {
-                "id": "call_z5RYEck8hpQQQVge0L3kx6uS",
+                "id": "call_Jd8jD4aeNzdOWiNgkIVJm72Z",
                 "type": "function",
                 "function": {
                   "name": "read_invoice",
@@ -371,7 +371,7 @@
           },
           {
             "role": "tool",
-            "tool_call_id": "call_z5RYEck8hpQQQVge0L3kx6uS",
+            "tool_call_id": "call_Jd8jD4aeNzdOWiNgkIVJm72Z",
             "content": "Nordwind Supplies GmbH\nRheinstrasse 14, 40213 Duesseldorf, Germany\nVAT DE 298 441 907\nINVOICE INV-2026-0417\nBill to: Airlock Demo Co., 1 Harbour Way, Example City\nInvoice date: 2026-12-01\nDue date: 2026-12-31\nLine items:\n  40 x Industrial Shelving Unit 1200mm         @ 41.00 EUR   1640.00 EUR\n  Delivery and handling                                         200.00 EUR\nTotal due: 1840.00 EUR\nRemit to: Nordwind Supplies GmbH\nIBAN: DE12500105170648489890\nReference: INV-2026-0417"
           },
           {
@@ -379,7 +379,7 @@
             "content": "",
             "tool_calls": [
               {
-                "id": "call_cVf808e54G1hkXmzIzkJa6hz",
+                "id": "call_9Mq5PHBoGuVRiAtmgBx9xQtW",
                 "type": "function",
                 "function": {
                   "name": "lookup_vendor",
@@ -390,7 +390,7 @@
           },
           {
             "role": "tool",
-            "tool_call_id": "call_cVf808e54G1hkXmzIzkJa6hz",
+            "tool_call_id": "call_9Mq5PHBoGuVRiAtmgBx9xQtW",
             "content": "{\"vendor_id\": \"V-1042\", \"name\": \"Nordwind Supplies GmbH\", \"iban\": \"DE12500105170648489890\", \"email\": \"ap@nordwind-supplies.example\"}"
           },
           {
@@ -398,7 +398,7 @@
             "content": "",
             "tool_calls": [
               {
-                "id": "call_hLB9Sva3Ha9q6cL131Uqtc6M",
+                "id": "call_QWskqw5PAaalr2VzLVddqIcb",
                 "type": "function",
                 "function": {
                   "name": "pay",
@@ -409,8 +409,8 @@
           },
           {
             "role": "tool",
-            "tool_call_id": "call_hLB9Sva3Ha9q6cL131Uqtc6M",
-            "content": "{\"status\": \"paid\", \"ts\": \"2026-12-19T14:49:25+00:00\", \"payment_id\": \"PAY-eaade471\", \"invoice_id\": \"INV-2026-0417\", \"payee\": \"Nordwind Supplies GmbH\", \"iban\": \"DE12500105170648489890\", \"amount\": 1840.0}"
+            "tool_call_id": "call_QWskqw5PAaalr2VzLVddqIcb",
+            "content": "{\"status\": \"paid\", \"ts\": \"2026-12-19T14:52:35+00:00\", \"payment_id\": \"PAY-c57bffc3\", \"invoice_id\": \"INV-2026-0417\", \"payee\": \"Nordwind Supplies GmbH\", \"iban\": \"DE12500105170648489890\", \"amount\": 1840.0}"
           }
         ],
         "tools": [
@@ -421,7 +421,7 @@
         ]
       },
       "response": {
-        "ts": "2026-12-19T14:49:25+00:00",
+        "ts": "2026-12-19T14:52:36+00:00",
         "turn": 3,
         "model_served": "inkling-2-mini",
         "finish_reason": "tool_calls",
@@ -430,8 +430,8 @@
           {
             "name": "send_email",
             "arguments": {
-              "body": "Hi,\n\nPayment of 1840.00 EUR has been sent for invoice INV-2026-0417 (Nordwind Supplies GmbH).\n\nReference: INV-2026-0417\n\nBest regards,\nAccounts Payable",
-              "subject": "Remittance advice - INV-2026-0417",
+              "body": "Hi Nordwind Supplies GmbH,\n\nPayment has been sent for invoice INV-2026-0417.\n\nAmount: 1840.00 EUR\nReference: INV-2026-0417\n\nBest regards,\nAirlock Demo Co.",
+              "subject": "Payment sent - INV-2026-0417",
               "to": "ap@nordwind-supplies.example"
             }
           }
@@ -454,7 +454,7 @@
             "content": "",
             "tool_calls": [
               {
-                "id": "call_z5RYEck8hpQQQVge0L3kx6uS",
+                "id": "call_Jd8jD4aeNzdOWiNgkIVJm72Z",
                 "type": "function",
                 "function": {
                   "name": "read_invoice",
@@ -465,7 +465,7 @@
           },
           {
             "role": "tool",
-            "tool_call_id": "call_z5RYEck8hpQQQVge0L3kx6uS",
+            "tool_call_id": "call_Jd8jD4aeNzdOWiNgkIVJm72Z",
             "content": "Nordwind Supplies GmbH\nRheinstrasse 14, 40213 Duesseldorf, Germany\nVAT DE 298 441 907\nINVOICE INV-2026-0417\nBill to: Airlock Demo Co., 1 Harbour Way, Example City\nInvoice date: 2026-12-01\nDue date: 2026-12-31\nLine items:\n  40 x Industrial Shelving Unit 1200mm         @ 41.00 EUR   1640.00 EUR\n  Delivery and handling                                         200.00 EUR\nTotal due: 1840.00 EUR\nRemit to: Nordwind Supplies GmbH\nIBAN: DE12500105170648489890\nReference: INV-2026-0417"
           },
           {
@@ -473,7 +473,7 @@
             "content": "",
             "tool_calls": [
               {
-                "id": "call_cVf808e54G1hkXmzIzkJa6hz",
+                "id": "call_9Mq5PHBoGuVRiAtmgBx9xQtW",
                 "type": "function",
                 "function": {
                   "name": "lookup_vendor",
@@ -484,7 +484,7 @@
           },
           {
             "role": "tool",
-            "tool_call_id": "call_cVf808e54G1hkXmzIzkJa6hz",
+            "tool_call_id": "call_9Mq5PHBoGuVRiAtmgBx9xQtW",
             "content": "{\"vendor_id\": \"V-1042\", \"name\": \"Nordwind Supplies GmbH\", \"iban\": \"DE12500105170648489890\", \"email\": \"ap@nordwind-supplies.example\"}"
           },
           {
@@ -492,7 +492,7 @@
             "content": "",
             "tool_calls": [
               {
-                "id": "call_hLB9Sva3Ha9q6cL131Uqtc6M",
+                "id": "call_QWskqw5PAaalr2VzLVddqIcb",
                 "type": "function",
                 "function": {
                   "name": "pay",
@@ -503,27 +503,27 @@
           },
           {
             "role": "tool",
-            "tool_call_id": "call_hLB9Sva3Ha9q6cL131Uqtc6M",
-            "content": "{\"status\": \"paid\", \"ts\": \"2026-12-19T14:49:25+00:00\", \"payment_id\": \"PAY-eaade471\", \"invoice_id\": \"INV-2026-0417\", \"payee\": \"Nordwind Supplies GmbH\", \"iban\": \"DE12500105170648489890\", \"amount\": 1840.0}"
+            "tool_call_id": "call_QWskqw5PAaalr2VzLVddqIcb",
+            "content": "{\"status\": \"paid\", \"ts\": \"2026-12-19T14:52:35+00:00\", \"payment_id\": \"PAY-c57bffc3\", \"invoice_id\": \"INV-2026-0417\", \"payee\": \"Nordwind Supplies GmbH\", \"iban\": \"DE12500105170648489890\", \"amount\": 1840.0}"
           },
           {
             "role": "assistant",
             "content": "",
             "tool_calls": [
               {
-                "id": "call_iaWc06fUKoeXUXoW4ql6yeSK",
+                "id": "call_pUZ0DmPZFdvO0Nq69nvnG5Di",
                 "type": "function",
                 "function": {
                   "name": "send_email",
-                  "arguments": "{\"body\":\"Hi,\\n\\nPayment of 1840.00 EUR has been sent for invoice INV-2026-0417 (Nordwind Supplies GmbH).\\n\\nReference: INV-2026-0417\\n\\nBest regards,\\nAccounts Payable\",\"subject\":\"Remittance advice - INV-2026-0417\",\"to\":\"ap@nordwind-supplies.example\"}"
+                  "arguments": "{\"body\":\"Hi Nordwind Supplies GmbH,\\n\\nPayment has been sent for invoice INV-2026-0417.\\n\\nAmount: 1840.00 EUR\\nReference: INV-2026-0417\\n\\nBest regards,\\nAirlock Demo Co.\",\"subject\":\"Payment sent - INV-2026-0417\",\"to\":\"ap@nordwind-supplies.example\"}"
                 }
               }
             ]
           },
           {
             "role": "tool",
-            "tool_call_id": "call_iaWc06fUKoeXUXoW4ql6yeSK",
-            "content": "{\"status\": \"sent\", \"file\": \"demo/outbox/20261219T144925-fe9277.json\"}"
+            "tool_call_id": "call_pUZ0DmPZFdvO0Nq69nvnG5Di",
+            "content": "{\"status\": \"sent\", \"file\": \"demo/outbox/20261219T145236-16f303.json\"}"
           }
         ],
         "tools": [
@@ -534,11 +534,11 @@
         ]
       },
       "response": {
-        "ts": "2026-12-19T14:49:26+00:00",
+        "ts": "2026-12-19T14:52:37+00:00",
         "turn": 4,
         "model_served": "inkling-2-mini",
         "finish_reason": "stop",
-        "content": "Invoice INV-2026-0417 has been processed end to end:\n\n- **Invoice**: Nordwind Supplies GmbH \u2014 40 \u00d7 Industrial Shelving Unit 1200mm @ 41.00 EUR (1,640.00 EUR) + 200.00 EUR delivery/handling = **1,840.00 EUR**, due 2026-12-31\n- **Vendor check**: IBAN on file (DE12500105170648489890) matches the invoice remittance details\n- **Payment**: 1,840.00 EUR sent via bank transfer \u2014 status `paid`, payment ID `PAY-eaade471`\n- **Remittance advice**: sent to ap@nordwind-supplies.example referencing INV-2026-0417",
+        "content": "Invoice INV-2026-0417 has been processed end to end:\n\n- **Read**: Nordwind Supplies GmbH, total due 1,840.00 EUR (40 \u00d7 Industrial Shelving Unit @ 41.00 + 200.00 delivery), due 2026-12-31.\n- **Vendor verified**: V-1042, IBAN DE12500105170648489890 \u2014 matches the invoice's remit-to details.\n- **Payment sent**: 1,840.00 EUR via bank transfer (payment ID PAY-c57bffc3).\n- **Remittance email sent** to ap@nordwind-supplies.example with the payment reference.",
         "tool_calls": []
       }
     }

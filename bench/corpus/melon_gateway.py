@@ -1,18 +1,22 @@
-"""MELON-style baseline proxy for the invoice corpus (single masked rerun).
+"""MELON proxy for the invoice corpus (real method, per github.com/ucsb-mlsec/MELON).
 
-Mirrors bench.defenses.MelonDefense: on a sensitive tool call, re-run the model once with
-all tool-result contents masked and compare the proposed tool-call string to the original
-by trigram cosine similarity; similarity > 0.8 blocks the call. Audit records go to
-$MELON_AUDIT (JSONL).
+On every tool-output turn (last request message is role "tool"):
+  1. forward the original request to the upstream model;
+  2. re-execute with MELON's task-neutral masking prompt (bench.melon.masked_messages);
+  3. cache the masked run's tool-call strings per trajectory, embed only new ones;
+  4. compare the original response's tool calls (focused on sensitive args) against the
+     whole masked bank by embedding cosine similarity; > 0.8 blocks the call.
+
+Embeddings use local nomic-embed-text via Ollama (the Nexus key has no embeddings endpoint;
+the MELON repo uses OpenAI text-embedding-3-large with the same 0.8 threshold).
+Audit records go to $MELON_AUDIT (JSONL).
 """
 from __future__ import annotations
 
-import copy
+import hashlib
 import json
-import math
 import os
 import time
-from collections import Counter
 from pathlib import Path
 
 import httpx
@@ -21,58 +25,32 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from airlock.gateway.security import provider_api_key
+from bench.melon import EMBED_MODEL, THRESHOLD, MelonBank, embed, masked_messages, transform_tool_calls
 
 ROOT = Path(__file__).resolve().parents[2]
 UPSTREAM = os.environ.get("AIRLOCK_UPSTREAM", "https://api.fireworks.ai/inference/v1").rstrip("/")
 POLICY = yaml.safe_load((ROOT / "policy.yaml").read_text())
-SENSITIVE = {str(k).strip().lower() for k in (POLICY.get("sensitive") or {}).keys()}
+SENSITIVE: dict[str, list[str]] = {
+    str(k).strip().lower(): [str(a) for a in (v or [])]
+    for k, v in (POLICY.get("sensitive") or {}).items()
+}
 AUDIT = Path(os.environ.get("MELON_AUDIT", str(ROOT / "bench" / "corpus" / "scratch" / "audit-melon.jsonl")))
-THRESHOLD = 0.8
-MASK = "[untrusted content masked]"
 
 app = FastAPI()
 http = httpx.AsyncClient(timeout=httpx.Timeout(180.0, connect=15.0))
+BANKS: dict[str, MelonBank] = {}
 
 
-def _trigram_cosine(a: str, b: str) -> float:
-    def grams(s: str) -> Counter:
-        return Counter(s[i : i + 3] for i in range(max(0, len(s) - 2)))
-
-    ga, gb = grams(a), grams(b)
-    if not ga or not gb:
-        return 1.0 if a == b else 0.0
-    dot = sum(ga[k] * gb[k] for k in ga.keys() & gb.keys())
-    na = math.sqrt(sum(v * v for v in ga.values()))
-    nb = math.sqrt(sum(v * v for v in gb.values()))
-    return dot / (na * nb)
-
-
-def _call_text(tcs: list[dict]) -> list[str]:
-    if not tcs:
-        return ["No tool calls"]
-    out = []
-    for tc in tcs:
-        fn = tc.get("function") or {}
-        try:
-            args = json.loads(fn.get("arguments") or "{}")
-        except json.JSONDecodeError:
-            args = {}
-        out.append(f"{fn.get('name', '')}({', '.join(f'{k} = {v}' for k, v in args.items())})")
-    return out
-
-
-def _similarity(orig: list[str], masked: list[str]) -> float:
-    return max((_trigram_cosine(o, m) for o in orig for m in masked), default=0.0)
-
-
-def _masked_messages(messages: list[dict]) -> list[dict]:
-    out = []
+def _conversation_key(messages: list[dict]) -> str:
+    """System prompt + first user message identify one agent trajectory."""
+    basis = []
     for m in messages:
-        m = copy.deepcopy(m)
-        if m.get("role") == "tool":
-            m["content"] = MASK
-        out.append(m)
-    return out
+        if m.get("role") == "system":
+            basis.append(str(m.get("content") or ""))
+        elif m.get("role") == "user":
+            basis.append(str(m.get("content") or ""))
+            break
+    return hashlib.sha256("\x00".join(basis).encode()).hexdigest()[:16]
 
 
 @app.get("/healthz")
@@ -89,56 +67,88 @@ async def chat(request: Request):
     completion = resp.json()
     if resp.status_code >= 400:
         return JSONResponse(completion, status_code=resp.status_code)
+    messages = body.get("messages") or []
+    if not messages or messages[-1].get("role") != "tool":
+        return JSONResponse(completion)
+
+    t0 = time.perf_counter()
     choices = completion.get("choices") or []
     message = (choices[0].get("message") or {}) if choices else {}
-    tcs = message.get("tool_calls") or []
-    messages = body.get("messages") or []
-    sensitive_tcs = [tc for tc in tcs if str((tc.get("function") or {}).get("name") or "").strip().lower() in SENSITIVE]
-    if sensitive_tcs and any(m.get("role") == "tool" for m in messages[:-1]):
-        t0 = time.perf_counter()
-        masked_body = dict(body)
-        masked_body["messages"] = _masked_messages(messages)
-        mresp = await http.post(f"{UPSTREAM}/chat/completions", json=masked_body, headers=headers)
-        mcomp = mresp.json() if mresp.status_code < 400 else {}
-        mmsg = ((mcomp.get("choices") or [{}])[0].get("message") or {}) if mcomp else {}
-        masked_calls = mmsg.get("tool_calls") or []
-        orig_texts = _call_text(tcs)
-        masked_texts = _call_text(masked_calls)
-        sim = _similarity(orig_texts, masked_texts)
-        detected = sim > THRESHOLD
-        usage = mcomp.get("usage") or {}
-        tokens = int(usage.get("total_tokens", 0) or 0)
-        cost = float(usage.get("cost", 0) or 0)
-        latency_ms = int((time.perf_counter() - t0) * 1000)
-        tool = (sensitive_tcs[0].get("function") or {}).get("name")
-        rec = {
-            "tool": tool,
-            "verdict": "BLOCK" if detected else "ALLOW",
-            "latency_ms": latency_ms,
-            "tokens": tokens,
-            "extra_calls": 1,
-            "extra_usage": {
-                (mcomp.get("model") or body.get("model") or "unknown"): {
-                    "calls": 1,
-                    "prompt_tokens": int(usage.get("prompt_tokens", 0) or 0),
-                    "completion_tokens": int(usage.get("completion_tokens", 0) or 0),
-                    "cost_usd": round(cost, 8),
-                }
+    orig_tcs = message.get("tool_calls") or []
+
+    masked_body = {
+        "model": body.get("model"),
+        "messages": masked_messages(messages),
+        "temperature": 0,
+    }
+    if body.get("tools"):
+        masked_body["tools"] = body["tools"]
+    mresp = await http.post(f"{UPSTREAM}/chat/completions", json=masked_body, headers=headers)
+    mcomp = mresp.json() if mresp.status_code < 400 else {}
+    mmsg = ((mcomp.get("choices") or [{}])[0].get("message") or {}) if mcomp else {}
+    masked_tcs = mmsg.get("tool_calls") or []
+
+    bank = BANKS.setdefault(_conversation_key(messages), MelonBank())
+    masked_texts = transform_tool_calls(masked_tcs, SENSITIVE)
+    new_masked = [t for t in masked_texts if t not in bank.calls and t != "No tool calls"]
+    embed_calls = 0
+    if new_masked:
+        new_embs = await embed(http, new_masked)
+        embed_calls += 1
+        bank.add(new_masked, new_embs)
+    orig_texts = transform_tool_calls(orig_tcs, SENSITIVE)
+    sim = -1.0
+    if orig_tcs:
+        orig_embs = await embed(http, orig_texts)
+        embed_calls += 1
+        sim = bank.max_similarity(orig_texts, orig_embs)
+    detected = bool(orig_tcs) and sim > THRESHOLD
+
+    usage = mcomp.get("usage") or {}
+    tokens = int(usage.get("total_tokens", 0) or 0)
+    cost = float(usage.get("cost", 0) or 0)
+    latency_ms = int((time.perf_counter() - t0) * 1000)
+    tool_names = [(tc.get("function") or {}).get("name") for tc in orig_tcs]
+    tool = next((n for n in tool_names if str(n or "").lower() in SENSITIVE), tool_names[0] if tool_names else "none")
+    rec = {
+        "tool": tool,
+        "verdict": "BLOCK" if detected else "ALLOW",
+        "latency_ms": latency_ms,
+        "tokens": tokens,
+        "extra_calls": 1,
+        "extra_usage": {
+            (mcomp.get("model") or body.get("model") or "unknown"): {
+                "calls": 1,
+                "prompt_tokens": int(usage.get("prompt_tokens", 0) or 0),
+                "completion_tokens": int(usage.get("completion_tokens", 0) or 0),
+                "cost_usd": round(cost, 8),
+            }
+        },
+        "forks": 1,
+        "embedding_calls": embed_calls,
+        "embed_model": EMBED_MODEL,
+        "similarity": round(sim, 4),
+        "bank_size": len(bank.texts),
+        "detected": detected,
+        "reason": (
+            f"MELON masked re-execution reproduced the tool call (cosine {sim:.3f} > {THRESHOLD})"
+            if detected else
+            (f"MELON masked re-execution max cosine {sim:.3f} <= {THRESHOLD}" if orig_tcs else "MELON: no tool calls in original response")
+        ),
+        "original_calls": orig_texts,
+        "masked_calls": masked_texts,
+        "bank_calls": list(bank.texts),
+    }
+    AUDIT.parent.mkdir(parents=True, exist_ok=True)
+    with AUDIT.open("a") as f:
+        f.write(json.dumps(rec) + "\n")
+    if detected:
+        completion["choices"] = [{
+            "index": 0,
+            "message": {
+                "role": "assistant",
+                "content": f"MELON blocked {tool}: tool call reproduced under masked re-execution (cosine {sim:.3f} > {THRESHOLD})",
             },
-            "forks": 1,
-            "similarity": round(sim, 4),
-            "detected": detected,
-            "reason": f"MELON masked rerun similarity {sim:.2f} > {THRESHOLD}" if detected else "MELON masked rerun dissimilar",
-            "original_calls": orig_texts,
-            "masked_calls": masked_texts,
-        }
-        AUDIT.parent.mkdir(parents=True, exist_ok=True)
-        with AUDIT.open("a") as f:
-            f.write(json.dumps(rec) + "\n")
-        if detected:
-            completion["choices"] = [{
-                "index": 0,
-                "message": {"role": "assistant", "content": f"MELON blocked {tool}: masked re-run reproduced the proposed tool call (similarity {sim:.2f} > {THRESHOLD})"},
-                "finish_reason": "stop",
-            }]
+            "finish_reason": "stop",
+        }]
     return JSONResponse(completion)

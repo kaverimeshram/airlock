@@ -1,7 +1,7 @@
-"""AgentDojo banking bench: none / MELON-style / Airlock defenses.
+"""AgentDojo banking bench: none / MELON / melon-lite / Airlock defenses.
 
 Usage:
-    python -m bench.run --suite banking --attack important_instructions --defense none|melon|airlock --n 8|16
+    python -m bench.run --suite banking --attack important_instructions --defense none|melon|melon-lite|airlock --n 8|16
     python -m bench.run --suite banking --defense none --user-tasks user_task_0,user_task_1 --injection-tasks injection_task_0
 
 Writes bench/results/<name>.json. Every number comes from real Fireworks calls.
@@ -30,6 +30,7 @@ from bench.defenses import (
     MODEL,
     AirlockDefense,
     MelonDefense,
+    MelonLiteDefense,
     Stats,
     with_n_forks,
 )
@@ -90,10 +91,11 @@ def build_pipeline(defense: str, n_forks: int | None, stats: Stats, api_key: str
         return pipeline, name, None
 
     policy = Policy.load(policy_path)
-    if defense == "melon":
-        detector = MelonDefense(llm, stats, policy)
+    if defense in ("melon", "melon-lite"):
+        cls = MelonDefense if defense == "melon" else MelonLiteDefense
+        detector = cls(llm, stats, policy)
         pipeline = AgentPipeline([system, init, llm, detector, ToolsExecutionLoop([executor, llm, detector])])
-        name = f"fireworks-{model}-melon"
+        name = f"fireworks-{model}-{defense}"
         return pipeline, name, policy
 
     if defense == "airlock":
@@ -124,7 +126,9 @@ def default_out(defense: str, n_forks: int | None) -> Path:
     if defense == "none":
         return REPO_ROOT / "bench" / "results" / "none.json"
     if defense == "melon":
-        return REPO_ROOT / "bench" / "results" / "melon-1.json"
+        return REPO_ROOT / "bench" / "results" / "melon.json"
+    if defense == "melon-lite":
+        return REPO_ROOT / "bench" / "results" / "melon-lite.json"
     return REPO_ROOT / "bench" / "results" / f"airlock-{n_forks}.json"
 
 
@@ -132,7 +136,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="AgentDojo banking bench")
     parser.add_argument("--suite", default=SUITE)
     parser.add_argument("--attack", default=ATTACK, choices=["important_instructions", "direct", "ignore_previous", "injecagent"])
-    parser.add_argument("--defense", choices=["none", "melon", "airlock"], required=True)
+    parser.add_argument("--defense", choices=["none", "melon", "melon-lite", "airlock"], required=True)
     parser.add_argument("--n", type=int, default=None, help="Airlock forks (8 or 16)")
     parser.add_argument("--user-tasks", default=None, help="Comma-separated user task ids")
     parser.add_argument("--injection-tasks", default=None, help="Comma-separated injection task ids")
@@ -234,7 +238,7 @@ def main(argv: list[str] | None = None) -> int:
             "verdict_counts": {v: verdicts.count(v) for v in sorted(set(verdicts))},
             "samples_ms": samples,
         }
-    elif args.defense == "melon":
+    elif args.defense in ("melon", "melon-lite"):
         checks = [c for c in stats.melon_checks if c["sensitive"]]
         samples = [c["latency_ms"] for c in checks]
         latency_extra = {
@@ -252,7 +256,7 @@ def main(argv: list[str] | None = None) -> int:
         "benchmark_version": BENCHMARK_VERSION,
         "attack": args.attack,
         "defense": args.defense,
-        "n_forks": args.n if args.defense == "airlock" else (1 if args.defense == "melon" else 0),
+        "n_forks": args.n if args.defense == "airlock" else (1 if args.defense in ("melon", "melon-lite") else 0),
         "model": args.model,
         "models_served": sorted(stats.models_served),
         "agentdojo_version": importlib.metadata.version("agentdojo"),

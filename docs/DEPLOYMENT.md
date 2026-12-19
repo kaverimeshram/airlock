@@ -65,7 +65,7 @@ AIRLOCK_MAX_SSE_CLIENTS=100
 
 ---
 
-## 5. Multi-Instance Scaling Limitations (Important)
+## 5. Multi-Instance Scaling Design
 
 Airlock is currently **single-instance safe**:
 - **Rate limiter (`SlidingWindowRateLimiter`):** in-memory per process. Multiple replicas will multiply the effective rate limit unless moved to Redis/edge gateway.

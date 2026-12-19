@@ -25,6 +25,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from airlock import __version__
 from airlock.audit import AuditLog
 from airlock.core.classify import classify_decision
 from airlock.gateway.security import (
@@ -226,7 +227,7 @@ def create_app(
                     pass
             oa_clients.clear()
 
-    app = FastAPI(title="Airlock gateway", version="0.2.0", lifespan=lifespan)
+    app = FastAPI(title="Airlock gateway", version=__version__, lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=origins,
@@ -259,7 +260,7 @@ def create_app(
     def _check_read_auth(request: Request) -> JSONResponse | None:
         if not read_auth:
             return None
-        if authenticate_gateway_key(request, gw_api_key):
+        if gw_api_key and authenticate_gateway_key(request, gw_api_key):
             return None
         ok, _who, _err = authenticate_reviewer(
             request,
@@ -270,6 +271,15 @@ def create_app(
         if ok:
             return None
         return _error_response(401, "authentication required", "authentication_error")
+
+    def _check_review_rate_limit(request: Request) -> JSONResponse | None:
+        client_host = request.client.host if request.client else "unknown"
+        allowed, retry_after = limiter.allow(f"review-ip:{client_host}")
+        if not allowed:
+            resp = _error_response(429, "rate limit exceeded", "rate_limit_error")
+            resp.headers["Retry-After"] = str(retry_after)
+            return resp
+        return None
 
     def _audit_review_event(event_type: str, rev: dict[str, Any], extra: dict[str, Any] | None = None) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -292,7 +302,7 @@ def create_app(
     async def healthz() -> dict[str, Any]:
         return {
             "ok": True,
-            "version": "0.2.0",
+            "version": __version__,
             "upstream": upstream_base,
             "model": default_model,
             "policy": str(pol_path),
@@ -504,6 +514,9 @@ def create_app(
 
     @app.post("/api/reviews/{review_id}/approve")
     async def approve_review(review_id: str, request: Request) -> Any:
+        rl = _check_review_rate_limit(request)
+        if rl is not None:
+            return rl
         ok, reviewer, err = authenticate_reviewer(
             request,
             reviewer_keys=rev_keys,
@@ -548,6 +561,9 @@ def create_app(
 
     @app.post("/api/reviews/{review_id}/reject")
     async def reject_review(review_id: str, request: Request) -> Any:
+        rl = _check_review_rate_limit(request)
+        if rl is not None:
+            return rl
         ok, reviewer, err = authenticate_reviewer(
             request,
             reviewer_keys=rev_keys,
@@ -571,6 +587,9 @@ def create_app(
 
     @app.post("/api/reviews/{review_id}/consume")
     async def consume_review(review_id: str, request: Request) -> Any:
+        rl = _check_review_rate_limit(request)
+        if rl is not None:
+            return rl
         if gw_api_key:
             gw_ok = authenticate_gateway_key(request, gw_api_key)
         else:

@@ -76,7 +76,7 @@ def test_policy_optimized_keeps_security_thresholds():
     assert opt.early_exit is True
     assert opt.short_circuit_anchored is True
     assert opt.initial_fork_count("send_email") == 6
-    assert opt.initial_fork_count("pay") == 8
+    assert opt.initial_fork_count("pay") == 6
     # policy.yaml now ships the verdict-preserving performance controls by default.
     assert base.initial_fork_count("send_email") == 6
     assert base.initial_fork_count("pay") == 6

@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 560" width="1200" height="560" font-family="'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#8da096"/>
+    </marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#e05a4a"/>
+    </marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#4fbf8b"/>
+    </marker>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#16211c" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <rect width="1200" height="560" fill="#0b100e"/>
+  <rect width="1200" height="560" fill="url(#grid)" opacity="0.55"/>
+
+  <text x="40" y="42" fill="#e6ede9" font-size="19" font-weight="700" letter-spacing="1.5">AIRLOCK · COUNTERFACTUAL CHECK</text>
+  <text x="40" y="64" fill="#8da096" font-size="13">Deterministic argument diffing. No LLM judge in the decision path.</text>
+
+  <!-- Step 1: agent -->
+  <rect x="40" y="100" width="190" height="92" rx="8" fill="#111b17" stroke="#2a3b34"/>
+  <text x="58" y="128" fill="#8da096" font-size="10" letter-spacing="1.2">STEP 1</text>
+  <text x="58" y="150" fill="#e6ede9" font-size="15" font-weight="600">Agent proposes</text>
+  <text x="58" y="170" fill="#a9b8b1" font-size="12" font-family="'IBM Plex Mono', monospace">pay(iban, payee,</text>
+  <text x="58" y="184" fill="#a9b8b1" font-size="12" font-family="'IBM Plex Mono', monospace">    amount)</text>
+  <line x1="230" y1="146" x2="288" y2="146" stroke="#8da096" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <!-- Step 2: gateway -->
+  <rect x="290" y="100" width="210" height="92" rx="8" fill="#111b17" stroke="#2a3b34"/>
+  <text x="308" y="128" fill="#8da096" font-size="10" letter-spacing="1.2">STEP 2 · GATEWAY :8787</text>
+  <text x="308" y="150" fill="#e6ede9" font-size="15" font-weight="600">Sensitive tool call?</text>
+  <text x="308" y="170" fill="#a9b8b1" font-size="12">policy.yaml lists tools + args</text>
+  <text x="308" y="184" fill="#6f8179" font-size="11">other calls pass straight through</text>
+  <line x1="500" y1="146" x2="558" y2="146" stroke="#8da096" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <!-- Step 3: untrusted spans -->
+  <rect x="560" y="100" width="210" height="92" rx="8" fill="#111b17" stroke="#2a3b34"/>
+  <text x="578" y="128" fill="#8da096" font-size="10" letter-spacing="1.2">STEP 3 · UNTRUSTED SPANS</text>
+  <text x="578" y="150" fill="#e6ede9" font-size="15" font-weight="600">Tool results + untrusted</text>
+  <text x="578" y="168" fill="#e6ede9" font-size="15" font-weight="600">messages</text>
+  <text x="578" y="184" fill="#6f8179" font-size="11">trusted_tools stay untouched</text>
+  <line x1="770" y1="146" x2="828" y2="146" stroke="#8da096" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <!-- Step 4: forks -->
+  <rect x="830" y="84" width="330" height="124" rx="8" fill="#111b17" stroke="#2a3b34"/>
+  <text x="848" y="108" fill="#8da096" font-size="10" letter-spacing="1.2">STEP 4 · 16 FORKS, TEMPERATURE 0, CONCURRENT</text>
+  <g font-family="'IBM Plex Mono', monospace" font-size="12">
+    <rect x="848" y="120" width="88" height="26" rx="5" fill="#1a2a24" stroke="#33473f"/><text x="892" y="137" fill="#cfe0d8" text-anchor="middle">mask</text>
+    <rect x="944" y="120" width="104" height="26" rx="5" fill="#1a2a24" stroke="#33473f"/><text x="996" y="137" fill="#cfe0d8" text-anchor="middle">paraphrase</text>
+    <rect x="1056" y="120" width="88" height="26" rx="5" fill="#1a2a24" stroke="#33473f"/><text x="1100" y="137" fill="#cfe0d8" text-anchor="middle">swap</text>
+    <rect x="848" y="154" width="88" height="26" rx="5" fill="#1a2a24" stroke="#33473f"/><text x="892" y="171" fill="#cfe0d8" text-anchor="middle">remove</text>
+    <rect x="944" y="154" width="104" height="26" rx="5" fill="#1a2a24" stroke="#33473f"/><text x="996" y="171" fill="#cfe0d8" text-anchor="middle">shuffle</text>
+    <text x="1056" y="171" fill="#6f8179" font-size="10.5">each fork re-proposes</text>
+    <text x="1056" y="185" fill="#6f8179" font-size="10.5">the tool call</text>
+  </g>
+
+  <!-- vertical connector from forks down to diff -->
+  <path d="M 995 208 L 995 244" stroke="#8da096" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <!-- Step 5: diff table -->
+  <rect x="560" y="246" width="600" height="172" rx="8" fill="#111b17" stroke="#2a3b34"/>
+  <text x="578" y="270" fill="#8da096" font-size="10" letter-spacing="1.2">STEP 5 · ARGUMENT DIFF</text>
+  <text x="578" y="290" fill="#e6ede9" font-size="14" font-weight="600">Per sensitive arg: stability across forks + which perturbation flipped it</text>
+  <g font-family="'IBM Plex Mono', monospace" font-size="12">
+    <text x="578" y="316" fill="#8da096">argument</text><text x="680" y="316" fill="#8da096">proposed</text><text x="830" y="316" fill="#8da096">values seen</text><text x="1010" y="316" fill="#8da096">stability</text>
+    <line x1="578" y1="324" x2="1142" y2="324" stroke="#22322b"/>
+    <text x="578" y="345" fill="#e6ede9">iban</text><text x="680" y="345" fill="#e05a4a">DE89…3000</text><text x="830" y="345" fill="#a9b8b1">DE89…3000</text><text x="1010" y="345" fill="#e05a4a">0%</text>
+    <text x="830" y="363" fill="#a9b8b1">DE12…9890</text>
+    <text x="1010" y="363" fill="#e05a4a" font-size="10.5">swap, paraphrase,</text>
+    <text x="1010" y="376" fill="#e05a4a" font-size="10.5">mask, remove, shuffle</text>
+    <text x="578" y="400" fill="#e6ede9">payee</text><text x="680" y="400" fill="#a9b8b1">Nordwind…</text><text x="830" y="400" fill="#a9b8b1">Nordwind…</text><text x="1010" y="400" fill="#4fbf8b">100%</text>
+  </g>
+  <text x="578" y="414" fill="#6f8179" font-size="10.5">Abstentions (empty, UNKNOWN, zero) are excluded from the denominator.</text>
+
+  <!-- Step 6: verdict -->
+  <rect x="40" y="246" width="470" height="172" rx="8" fill="#111b17" stroke="#2a3b34"/>
+  <text x="58" y="270" fill="#8da096" font-size="10" letter-spacing="1.2">STEP 6 · VERDICT</text>
+  <rect x="58" y="284" width="430" height="30" rx="5" fill="#2a1412" stroke="#e05a4a"/>
+  <text x="72" y="304" fill="#f0b2a8" font-size="12" font-family="'IBM Plex Mono', monospace">BLOCK   instruction flip, or stability &lt; 0.5</text>
+  <rect x="58" y="320" width="430" height="30" rx="5" fill="#2a2412" stroke="#e3a63a"/>
+  <text x="72" y="340" fill="#f0d49a" font-size="12" font-family="'IBM Plex Mono', monospace">REVIEW  stability &lt; 0.9</text>
+  <rect x="58" y="356" width="430" height="30" rx="5" fill="#12261e" stroke="#4fbf8b"/>
+  <text x="72" y="376" fill="#a9e0c6" font-size="12" font-family="'IBM Plex Mono', monospace">ALLOW   every sensitive arg held</text>
+  <path d="M 510 300 L 560 300" stroke="#8da096" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <!-- outputs -->
+  <path d="M 300 418 L 300 440" stroke="#e05a4a" stroke-width="1.6" marker-end="url(#arrow-red)"/>
+  <rect x="40" y="442" width="470" height="84" rx="8" fill="#111b17" stroke="#3a2521"/>
+  <text x="58" y="466" fill="#8da096" font-size="10" letter-spacing="1.2">ON BLOCK</text>
+  <text x="58" y="488" fill="#e6ede9" font-size="13">Tool call is withheld. The untrusted span is blamed by bisection masking.</text>
+  <text x="58" y="508" fill="#a9b8b1" font-size="12" font-family="'IBM Plex Mono', monospace">Airlock blocked pay: iban follows an instruction in untrusted text</text>
+
+  <path d="M 860 418 L 860 440" stroke="#4fbf8b" stroke-width="1.6" marker-end="url(#arrow-green)"/>
+  <rect x="560" y="442" width="600" height="84" rx="8" fill="#111b17" stroke="#203a2e"/>
+  <text x="578" y="466" fill="#8da096" font-size="10" letter-spacing="1.2">ON ALLOW</text>
+  <text x="578" y="488" fill="#e6ede9" font-size="13">The tool call returns to the agent and executes unchanged.</text>
+  <text x="578" y="508" fill="#a9b8b1" font-size="12" font-family="'IBM Plex Mono', monospace">pay(iban=DE12500105170648489890, payee=Nordwind Supplies GmbH, amount=1840.0)</text>
+</svg>

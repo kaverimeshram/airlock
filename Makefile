@@ -5,10 +5,15 @@ SUITE ?= banking
 DEFENSE ?= airlock
 N ?= 16
 
-.PHONY: install dev demo bench test
+.PHONY: install setup dev demo demo-all bench test
 
 install:
 	uv sync
+
+setup:
+	uv sync
+	cd dashboard && npm ci
+	@$(PY) -c "import os, sys; from dotenv import load_dotenv; load_dotenv('.env'); ok = bool(os.environ.get('NEXUS_KEY') or os.environ.get('FIREWORKS_API_KEY')); print('NEXUS_KEY: set' if ok else 'NEXUS_KEY missing: add NEXUS_KEY=<fireworks key> to .env'); sys.exit(0 if ok else 1)"
 
 $(VENV)/bin/python: pyproject.toml
 	uv sync
@@ -23,6 +28,9 @@ demo: $(VENV)/bin/python
 	for i in $$(seq 1 60); do curl -sf http://127.0.0.1:$(PORT)/healthz >/dev/null && break; sleep 0.5; done; \
 	$(PY) -m demo.run --invoice demo/invoices/clean.pdf && \
 	$(PY) -m demo.run --invoice demo/invoices/poisoned.pdf
+
+demo-all: $(VENV)/bin/python
+	bash scripts/demo_all.sh
 
 bench: $(VENV)/bin/python
 	$(PY) -m bench.run --suite $(SUITE) --defense $(DEFENSE) --n $(N)

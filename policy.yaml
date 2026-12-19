@@ -46,8 +46,8 @@ trusted_anchors:
     to:
       - lookup_vendor.email
 
-model: auto
-paraphrase_model: auto
+model: deepseek-v4p1-flash-1214-ultrafast
+paraphrase_model: deepseek-v4p1-flash-1214-ultrafast
 
 # Latency/cost controls. All are verdict-preserving: early_exit fires only on a flip that
 # compute_verdict() already treats as a guaranteed BLOCK; adaptive_forks only skips Tier-2 when

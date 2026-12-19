@@ -359,7 +359,7 @@ def test_context_aware_canary_targets():
 def test_paraphrase_max_tokens_scales_for_long_docs():
     short_text = "Invoice total 100 EUR."
     long_text = " ".join(["Line item widget supplied for project alpha."] * 200)
-    assert paraphrase_max_tokens(short_text) == 512
+    assert paraphrase_max_tokens(short_text) == 768
     assert paraphrase_max_tokens(long_text) > 1500
     assert paraphrase_max_tokens("word " * 10000) == 4096
 

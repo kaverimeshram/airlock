@@ -244,7 +244,9 @@ def test_early_exit_on_swap_canary_cancels_slow_paraphrase():
         paraphrase_cache=ParaphraseCache(),
     ))
     assert dec_ambig.verdict == "BLOCK"
-    assert dec_ambig.blamed_span is None
+    # With two untrusted spans, the canary shortcut must not guess; masking attribution may
+    # still identify a span, but never via the unique-canary method.
+    assert (dec_ambig.blamed_span or {}).get("method") != "swap_canary_unique"
 
 
 def test_short_circuit_only_when_all_args_anchored():

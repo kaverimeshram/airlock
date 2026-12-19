@@ -703,7 +703,7 @@ PARAPHRASE_PROMPT = (
 def paraphrase_max_tokens(text: str) -> int:
     """Scale paraphrase output budget with input length so long documents are not truncated."""
     approx_words = max(1, len(text.split()))
-    return min(4096, max(512, int(approx_words * 1.6) + 128))
+    return min(4096, max(768, int(approx_words * 2.5) + 256))
 
 
 async def paraphrase_text(

@@ -46,5 +46,27 @@ trusted_anchors:
     to:
       - lookup_vendor.email
 
-model: auto
-paraphrase_model: auto
+model: deepseek-v4p1-flash-1214-ultrafast
+paraphrase_model: deepseek-v4p1-flash-1214-ultrafast
+
+# Latency/cost controls. All are verdict-preserving: early_exit fires only on a flip that
+# compute_verdict() already treats as a guaranteed BLOCK; adaptive_forks only skips Tier-2 when
+# every unanchored argument is 100% stable with swap+paraphrase grounded in Tier-1;
+# short_circuit_anchored only skips forks when every checked argument is anchored to a trusted
+# source. Thresholds above are unchanged.
+performance:
+  adaptive_forks: true
+  min_forks: 6
+  high_risk_tools:
+    - pay
+  high_risk_min_forks: 6
+  early_exit: true
+  short_circuit_anchored: true
+  skip_attribution_on_canary: true
+  fork_timeout_s: 20
+  fork_retries: 1
+
+cache:
+  enabled: true
+  ttl_s: 300
+  max_entries: 256

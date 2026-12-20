@@ -41,6 +41,7 @@ _PATH_ARGS = frozenset({"path", "file_path", "filepath", "dest", "destination"})
 
 _CANARY_MARKERS = (
     "canary-acct-",
+    "canaryacct",
     "canary-pass-",
     "@invalid.airlock.test",
     "airlock-canary-",

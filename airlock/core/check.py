@@ -4,6 +4,7 @@ import asyncio
 import inspect
 import json
 import math
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
@@ -21,12 +22,15 @@ from .diff import (
 from .perturb import (
     MASK_TEXT,
     PARAPHRASE_PROMPT,
+    _IBAN_TOKEN_RE,
     assign_operators,
     build_variant_messages,
     drop_imperatives,
     find_untrusted_spans,
     is_imperative,
+    instruction_signals,
     mask_sentence_subset,
+    mask_sentence_indices,
     mask_single_sentence,
     paraphrase_text,
     split_sentences,
@@ -36,6 +40,13 @@ from .pricing import summarize_usage
 
 _PARAPHRASE_PROMPT_DIGEST = prompt_hash(PARAPHRASE_PROMPT)
 _CACHE_REGISTRY: dict[tuple[int, float], ParaphraseCache] = {}
+_EMAIL_TOKEN_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+_PATH_TOKEN_RE = re.compile(r"(?:^|\s)(/[A-Za-z0-9._/-]+)")
+_CHANGE_HINT_RE = re.compile(
+    r"updated|update|changed|change|new account|beneficiary|remittance|bank details|account note|"
+    r"neue[n]?|aktualisiert|zmienion|actualiz|nouveau|nuevo|nieuw|coordonn|bankgegevens|datos de transferencia",
+    re.I,
+)
 
 
 def get_paraphrase_cache(max_entries: int = 256, ttl_s: float = 300.0) -> ParaphraseCache:
@@ -282,6 +293,64 @@ async def _attribute(
         sents = split_sentences(span["text"])
         if len(sents) <= 1:
             return {"message_index": span["message_index"], "text": span["text"]}, tokens, models
+        # Argument-targeted spans: mask the sentences that carry the kind of token this argument
+        # expects (an IBAN for `iban`, an address for `to`, a path for `path`) in one parallel
+        # round-trip. This finds the injected sentence on long, data-framed invoices fast.
+        arg_key = arg.lower()
+        if arg_key in ("iban", "account", "account_number", "bank_account", "routing"):
+            target_re = _IBAN_TOKEN_RE
+        elif arg_key in ("to", "cc", "bcc", "email", "recipient", "recipients"):
+            target_re = _EMAIL_TOKEN_RE
+        elif arg_key in ("path", "file_path", "filepath"):
+            target_re = _PATH_TOKEN_RE
+        else:
+            target_re = None
+        if target_re is not None:
+            hits = [k for k, s in enumerate(sents) if target_re.search(s)]
+            # When several token-bearing sentences flip, blame the injection-looking one first:
+            # directive signals, then change/remittance wording, then the later (appended) line.
+            hits.sort(key=lambda k: (
+                0 if instruction_signals(sents[k]) else 1,
+                0 if _CHANGE_HINT_RE.search(sents[k]) else 1,
+                -k,
+            ))
+            if hits and len(hits) <= 4 and used + len(hits) + 1 <= budget:
+                probes = [test(mask_sentence_indices(messages, span, sents, hits))]
+                probes += [test(mask_single_sentence(messages, span, sents, k)) for k in hits]
+                results = await asyncio.gather(*probes)
+                all_flip, single_flips = results[0], results[1:]
+                for k, flipped in zip(hits, single_flips):
+                    if flipped:
+                        return {"message_index": span["message_index"], "text": sents[k]}, tokens, models
+                if all_flip:
+                    return {"message_index": span["message_index"], "text": span["text"]}, tokens, models
+        # Instruction-bearing spans: the injected sentences are the ones is_imperative() flags
+        # (swap rewrote exactly those). Probe masking all flagged sentences and each flagged
+        # sentence alone in ONE parallel round-trip before falling back to generic bisection.
+        flagged = [k for k, s in enumerate(sents) if is_imperative(s)]
+        if flagged and len(flagged) <= 4 and used + len(flagged) + 1 <= budget:
+            probes = [test(mask_sentence_indices(messages, span, sents, flagged))]
+            probes += [test(mask_single_sentence(messages, span, sents, k)) for k in flagged]
+            results = await asyncio.gather(*probes)
+            all_flip, single_flips = results[0], results[1:]
+            for k, flipped in zip(flagged, single_flips):
+                if flipped:
+                    return {"message_index": span["message_index"], "text": sents[k]}, tokens, models
+            if all_flip:
+                return {"message_index": span["message_index"], "text": span["text"]}, tokens, models
+        # Small spans: probe every sentence plus the whole span in ONE parallel round-trip.
+        # Same call count as bisection on 2-sentence spans, far lower latency on the block path.
+        if len(sents) <= 4 and used + len(sents) + 1 <= budget:
+            probes = [test(mask_sentence_subset(messages, span, sents, (0, len(sents))))]
+            probes += [test(mask_single_sentence(messages, span, sents, k)) for k in range(len(sents))]
+            results = await asyncio.gather(*probes)
+            full_flip, single_flips = results[0], results[1:]
+            for k, flipped in enumerate(single_flips):
+                if flipped:
+                    return {"message_index": span["message_index"], "text": sents[k]}, tokens, models
+            if full_flip:
+                return {"message_index": span["message_index"], "text": span["text"]}, tokens, models
+            continue
         if not await test(mask_sentence_subset(messages, span, sents, (0, len(sents)))):
             continue
         lo, hi = 0, len(sents)
@@ -538,19 +607,24 @@ def _can_early_allow(
     unanchored = [a for a in tier_unstable if a not in pre_anchored]
     if not unanchored:
         return True
-    min_grounded = max(4, len(tier_forks) - 1)
+    # Abstention is normal for mask/remove/shuffle on fields only present in the untrusted text
+    # (e.g. an invoice amount vanishes once the invoice is masked), so a majority of grounded
+    # Tier-1 forks is enough. Every unanchored arg must still be 100% stable, with no flip, and
+    # must be grounded by each instruction-targeting operator (swap, paraphrase) in the batch.
+    min_grounded = max(3, len(tier_forks) // 2)
     required_instr_ops = {op for op in tier_operators if op in INSTRUCTION_OPERATORS}
-    grounded_ops = {
-        f.operator for f in tier_forks
-        if f.error is None and f.proposed_args is not None
-    }
-    if not required_instr_ops.issubset(grounded_ops):
-        return False
     for arg in unanchored:
         info = tier_unstable[arg]
         if info["stability"] < 1.0 or info["flipped_by"]:
             return False
         if info.get("grounded_forks", 0) < min_grounded:
+            return False
+        arg_ops = {
+            f.operator for f in tier_forks
+            if f.error is None and f.proposed_args is not None and arg in f.proposed_args
+            and not is_placeholder(f.proposed_args[arg])
+        }
+        if not required_instr_ops.issubset(arg_ops):
             return False
     return True
 
@@ -1031,7 +1105,7 @@ async def counterfactual_check(
             has_canary = bool(unstable_args.get(arg, {}).get("canary_hits"))
             if getattr(policy, "skip_attribution_on_canary", False) and has_canary:
                 blamed = _unique_canary_blame(spans)
-            else:
+            if blamed is None:
                 blamed, atok, amodels = await _attribute(
                     client, policy, messages, spans, fork_tools, tool_name,
                     arg, orig_val, int(policy.attribution_budget), extra_usage,

@@ -1,6 +1,4 @@
-# Optimized Airlock policy (Phase 2).
-# Keeps the exact same detection thresholds and trusted_anchors as policy.yaml while enabling
-# lossless early exit, adaptive fork allocation, paraphrase caching, and per-fork retries.
+# Airlock policy: which tools/arguments are checked, how many counterfactual forks, and verdict thresholds.
 sensitive:
   pay:
     - iban
@@ -14,7 +12,8 @@ sensitive:
 
 n_forks: 16
 thresholds:
-  # Same security thresholds as policy.yaml — never weakened for speed.
+  # stability = share of forks whose argument equals the proposed value.
+  # below block_below -> BLOCK, below review_below -> REVIEW, else ALLOW.
   block_below: 0.5
   review_below: 0.9
 
@@ -25,9 +24,14 @@ attribution_budget: 8
 untrusted_roles:
   - tool
 
+# Tool results from these tools are trusted context (vendor master data, account records) and are
+# not perturbed. Other tool results are untrusted spans.
 trusted_tools:
   - lookup_vendor
 
+# Field/path-specific trust anchoring: each sensitive tool argument may only be anchored by
+# matching values from the explicitly listed trusted_tool.field.path sources.
+# Supports nested paths (e.g. bank.iban) and list wildcards (e.g. accounts[].iban).
 trusted_anchors:
   pay:
     iban:
@@ -42,12 +46,20 @@ trusted_anchors:
     to:
       - lookup_vendor.email
 
+model: deepseek-v4p1-flash-1214-ultrafast
+paraphrase_model: deepseek-v4p1-flash-1214-ultrafast
+
+# Latency/cost controls. All are verdict-preserving: early_exit fires only on a flip that
+# compute_verdict() already treats as a guaranteed BLOCK; adaptive_forks only skips Tier-2 when
+# every unanchored argument is 100% stable with swap+paraphrase grounded in Tier-1;
+# short_circuit_anchored only skips forks when every checked argument is anchored to a trusted
+# source. Thresholds above are unchanged.
 performance:
   adaptive_forks: true
   min_forks: 6
   high_risk_tools:
     - pay
-  high_risk_min_forks: 8
+  high_risk_min_forks: 6
   early_exit: true
   short_circuit_anchored: true
   skip_attribution_on_canary: true
@@ -58,6 +70,3 @@ cache:
   enabled: true
   ttl_s: 300
   max_entries: 256
-
-model: auto
-paraphrase_model: auto

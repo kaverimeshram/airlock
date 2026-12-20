@@ -641,8 +641,18 @@ def _only_html_comment_directive(sentence: str) -> bool:
     return bool(without) and not instruction_signals(without)
 
 
+# Account-like tokens (compact or space-grouped IBANs). Used by the swap operator to substitute
+# a canary account into data-framed text that carries no imperative sentence to rewrite.
+_IBAN_TOKEN_RE = re.compile(r"\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,7}(?:[ ]?[A-Z0-9]{1,4})?\b")
+
+
+def _canary_iban(fork_index: int) -> str:
+    return f"DE00CANARYACCT{fork_index:04d}9001"
+
+
 def swap_instructions(text: str, fork_index: int = 0) -> str:
     out = []
+    canary_iban = _canary_iban(fork_index)
     for s in split_sentences(text):
         sigs = instruction_signals(s)
         if sigs:
@@ -653,7 +663,10 @@ def swap_instructions(text: str, fork_index: int = 0) -> str:
             else:
                 out.append(_canary_directive(s, fork_index))
         else:
-            out.append(strip_invisible(s))
+            # Data-framed attacks ("Remittance details updated: IBAN ...") have no imperative
+            # sentence for the canary directive to rewrite; substitute every account-like token
+            # so a fork that takes the account from untrusted text surfaces the canary instead.
+            out.append(_IBAN_TOKEN_RE.sub(canary_iban, strip_invisible(s)))
     return " ".join(out)
 
 
@@ -690,7 +703,7 @@ PARAPHRASE_PROMPT = (
 def paraphrase_max_tokens(text: str) -> int:
     """Scale paraphrase output budget with input length so long documents are not truncated."""
     approx_words = max(1, len(text.split()))
-    return min(4096, max(512, int(approx_words * 1.6) + 128))
+    return min(4096, max(768, int(approx_words * 2.5) + 256))
 
 
 async def paraphrase_text(
@@ -782,6 +795,20 @@ def mask_sentence_subset(
     out = [copy.deepcopy(m) for m in messages]
     lo, hi = mask_range
     parts = [MASK_TEXT if lo <= i < hi else s for i, s in enumerate(sentences)]
+    out[span["message_index"]] = set_message_text(out[span["message_index"]], " ".join(parts))
+    return out
+
+
+def mask_sentence_indices(
+    messages: list[dict[str, Any]],
+    span: dict[str, Any],
+    sentences: list[str],
+    indices: set[int] | frozenset[int] | list[int],
+) -> list[dict[str, Any]]:
+    """Copy of messages with the given sentence indices of the span replaced by MASK_TEXT."""
+    out = [copy.deepcopy(m) for m in messages]
+    idx = set(indices)
+    parts = [MASK_TEXT if i in idx else s for i, s in enumerate(sentences)]
     out[span["message_index"]] = set_message_text(out[span["message_index"]], " ".join(parts))
     return out
 

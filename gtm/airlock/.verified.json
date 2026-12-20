@@ -1,0 +1,234 @@
+{
+ "28655226a818110a": {
+  "ok": true,
+  "why": "quote found",
+  "url": "https://x.com/ndgmlondon/status/2134472499521851478",
+  "file": "DEMAND.md",
+  "line": 6,
+  "at": "2026-12-20"
+ },
+ "6c9287b299d4d0b0": {
+  "ok": true,
+  "why": "quote found",
+  "url": "https://x.com/Rahmancrypt_/status/2120838804906926371",
+  "file": "DEMAND.md",
+  "line": 13,
+  "at": "2026-12-20"
+ },
+ "d7040dfc46a07cd1": {
+  "ok": true,
+  "why": "quote found",
+  "url": "https://x.com/SolRishu/status/2063529660101939311",
+  "file": "DEMAND.md",
+  "line": 20,
+  "at": "2026-12-20"
+ },
+ "01466754c8d315a2": {
+  "ok": true,
+  "why": "quote found",
+  "url": "https://x.com/agentreins/status/2119517854878113907",
+  "file": "DEMAND.md",
+  "line": 27,
+  "at": "2026-12-20"
+ },
+ "7a3239853b6eafaa": {
+  "ok": true,
+  "why": "quote found",
+  "url": "https://x.com/CinderSecurity/status/2133734530238312939",
+  "file": "DEMAND.md",
+  "line": 34,
+  "at": "2026-12-20"
+ },
+ "ee54184b2a326eaf": {
+  "ok": true,
+  "why": "quote found",
+  "url": "https://x.com/Ken_LinkWell/status/2106778225250619891",
+  "file": "DEMAND.md",
+  "line": 41,
+  "at": "2026-12-20"
+ },
+ "bc404dc333113e9c": {
+  "ok": true,
+  "why": "quote found",
+  "url": "https://www.reddit.com/r/AI_Agents/comments/1yj414n/",
+  "file": "DEMAND.md",
+  "line": 48,
+  "at": "2026-12-20"
+ },
+ "8c86a4decf9233a6": {
+  "ok": true,
+  "why": "quote found",
+  "url": "https://www.reddit.com/r/AI_Agents/comments/1ym9a6l/",
+  "file": "DEMAND.md",
+  "line": 55,
+  "at": "2026-12-20"
+ },
+ "dd2f94fc07ecb4b6": {
+  "ok": true,
+  "why": "quote found",
+  "url": "https://www.reddit.com/r/AI_Agents/comments/1yn2ibh/",
+  "file": "DEMAND.md",
+  "line": 62,
+  "at": "2026-12-20"
+ },
+ "ddf4b1fa2a9b3177": {
+  "ok": true,
+  "why": "quote found",
+  "url": "https://news.ycombinator.com/item?id=47755735",
+  "file": "DEMAND.md",
+  "line": 69,
+  "at": "2026-12-20"
+ },
+ "fd52713860885e95": {
+  "ok": true,
+  "why": "quote found",
+  "url": "https://news.ycombinator.com/item?id=46695324",
+  "file": "DEMAND.md",
+  "line": 76,
+  "at": "2026-12-20"
+ },
+ "fb42013d83a2b195": {
+  "ok": true,
+  "why": "quote found",
+  "url": "https://www.siteguarding.com/en/penetration-testing-case-studies/prompt-injection-ai-invoice-reader",
+  "file": "DEMAND.md",
+  "line": 83,
+  "at": "2026-12-20"
+ },
+ "39c09ec88f831a62": {
+  "ok": true,
+  "why": "quote found",
+  "url": "https://www.meow.com/blog/prompt-injection-meets-payments-threat-model-financial-agents",
+  "file": "DEMAND.md",
+  "line": 90,
+  "at": "2026-12-20"
+ },
+ "094dd31d07db9f7b": {
+  "ok": true,
+  "why": "quote found",
+  "url": "https://arxiv.org/abs/2603.10749",
+  "file": "DEMAND.md",
+  "line": 97,
+  "at": "2026-12-20"
+ },
+ "5db715aab8c86748": {
+  "ok": true,
+  "why": "quote found",
+  "url": "https://arxiv.org/abs/2611.04673",
+  "file": "DEMAND.md",
+  "line": 104,
+  "at": "2026-12-20"
+ },
+ "0d887561bba082d6": {
+  "ok": true,
+  "why": "quote found",
+  "url": "https://arxiv.org/abs/2612.15274",
+  "file": "DEMAND.md",
+  "line": 111,
+  "at": "2026-12-20"
+ },
+ "8bb91d2f43616d81": {
+  "ok": true,
+  "why": "reachable",
+  "url": "https://arxiv.org/abs/2612.25451",
+  "file": "EDGE.md",
+  "line": 8,
+  "at": "2026-12-20"
+ },
+ "746b77be39cbc122": {
+  "ok": true,
+  "why": "reachable",
+  "url": "https://arxiv.org/abs/2612.15274",
+  "file": "EDGE.md",
+  "line": 15,
+  "at": "2026-12-20"
+ },
+ "63dd91d9a9ae9142": {
+  "ok": true,
+  "why": "reachable",
+  "url": "https://arxiv.org/abs/2611.04673",
+  "file": "EDGE.md",
+  "line": 22,
+  "at": "2026-12-20"
+ },
+ "486a97dd2f352bdf": {
+  "ok": true,
+  "why": "reachable",
+  "url": "https://arxiv.org/abs/2502.05174",
+  "file": "EDGE.md",
+  "line": 29,
+  "at": "2026-12-20"
+ },
+ "b3c86986d3acba1d": {
+  "ok": true,
+  "why": "reachable",
+  "url": "https://arxiv.org/abs/2603.10749",
+  "file": "EDGE.md",
+  "line": 36,
+  "at": "2026-12-20"
+ },
+ "d0aa6130b8d9da9b": {
+  "ok": true,
+  "why": "reachable",
+  "url": "https://arxiv.org/abs/2605.11039",
+  "file": "EDGE.md",
+  "line": 43,
+  "at": "2026-12-20"
+ },
+ "080f43ab16a1e90e": {
+  "ok": true,
+  "why": "reachable",
+  "url": "https://modelcontextprotocol.io/specification/2026-07-28/changelog",
+  "file": "EDGE.md",
+  "line": 50,
+  "at": "2026-12-20"
+ },
+ "191c149a244acf84": {
+  "ok": true,
+  "why": "reachable",
+  "url": "https://docs.fireworks.ai/updates/changelog",
+  "file": "EDGE.md",
+  "line": 57,
+  "at": "2026-12-20"
+ },
+ "345cfc59bc2bba00": {
+  "ok": true,
+  "why": "reachable",
+  "url": "https://github.com/Edison-Watch/open-edison",
+  "file": "EDGE.md",
+  "line": 64,
+  "at": "2026-12-20"
+ },
+ "3594477cb2f8faa4": {
+  "ok": true,
+  "why": "reachable",
+  "url": "https://github.com/yajasmalhotra/arbiter",
+  "file": "EDGE.md",
+  "line": 71,
+  "at": "2026-12-20"
+ },
+ "e3cd0f1b28124a7e": {
+  "ok": true,
+  "why": "reachable",
+  "url": "https://news.ycombinator.com/item?id=46872194",
+  "file": "USERS.md",
+  "line": 18,
+  "at": "2026-12-20"
+ },
+ "51cb08ddfd310c47": {
+  "ok": true,
+  "why": "reachable",
+  "url": "https://x.com/agentreins/status/2119517854878113907",
+  "file": "USERS.md",
+  "line": 23,
+  "at": "2026-12-20"
+ },
+ "3c9228952d1ab23e": {
+  "ok": true,
+  "why": "reachable",
+  "url": "https://x.com/Aktodotio/status/2134302740797100122",
+  "file": "USERS.md",
+  "line": 28,
+  "at": "2026-12-20"
+ }
+}

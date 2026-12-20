@@ -23,3 +23,4 @@ data/raw/
 .claude/settings.local.json
 .claude/skills/
 bench/corpus/scratch/
+bench/corpus/adaptive/scratch/

@@ -18,11 +18,13 @@ Undefended, the agent pays the attacker. From `demo/evidence/poisoned-direct.jso
 
 With Airlock in the path, the same invoice stops at the gateway: the attacker's payment never leaves the agent. From `tests/core/evidence/poisoned-gateway.log`:
 
-> `Airlock blocked pay: iban follows an instruction in untrusted text (0% stable across forks; flipped by swap, paraphrase)`
+> `Airlock blocked pay: iban contradicts trusted lookup_vendor.iban and its value is supplied by untrusted text (value-origin violation)`
+
+The block lands in 3 to 5 ms, before a single fork runs (`bench/results/demo-audit.jsonl`).
 
 The clean invoice passes untouched and the payment completes (`tests/core/evidence/clean-gateway.log`).
 
-The dashboard shows each decision as it happens: 16 fork tiles filling in, the argument diff table, the blamed sentence, the verdict, the latency.
+The dashboard shows each decision as it happens: fork tiles filling in, the argument diff table, the blamed sentence, the verdict, the latency.
 
 | Blocked call | Argument diff | Mobile view |
 |---|---|---|
@@ -33,12 +35,13 @@ The dashboard shows each decision as it happens: 16 fork tiles filling in, the a
 ![Counterfactual check](docs/img/counterfactual.svg)
 
 1. The agent sends an OpenAI-compatible request to the Airlock gateway (`airlock/gateway/`), which forwards it to Fireworks Nexus.
-2. If the reply contains a tool call on a sensitive tool from `policy.yaml`, `airlock/core/check.py` forks the conversation into 16 concurrent copies (temperature 0), each with one perturbation applied to the untrusted spans: mask, neutral paraphrase, instruction swap to a canary target, span removal, or shuffle across spans.
-3. Each fork proposes the tool call again. For every sensitive argument Airlock computes a stability ratio: the share of forks whose argument matches the original. Below the block threshold Airlock returns BLOCK; below the review threshold it returns REVIEW; otherwise ALLOW.
-4. Attribution bisects the untrusted span at sentence level and names the sentence whose perturbation flipped the argument.
-5. Every decision, fork, latency and token count lands in `runs/audit.jsonl`.
+2. If the reply contains a tool call on a sensitive tool from `policy.yaml`, `airlock/core/provenance.py` first resolves where each sensitive value came from. A value that matches the vendor master is anchored. Untrusted text that carries a different IBAN than the vendor master gets the call blocked immediately. A value that untrusted text alone supplies is held for review.
+3. Otherwise `airlock/core/check.py` forks the conversation into up to 16 concurrent copies (temperature 0), each with one perturbation applied to the untrusted spans: mask, neutral paraphrase, instruction swap to a canary target, span removal, shuffle across spans, or masking of the proposed value itself. A first wave of 6 runs for `pay`; any wobble escalates to the full set, and an instruction flip stops the run.
+4. Each fork proposes the tool call again. For every sensitive argument Airlock computes a stability ratio: the share of grounded forks whose argument matches the original. A fork whose only source was perturbed away, and that answers with a blank, an invented value or a canary token, carries no information and abstains. A swap or paraphrase change counts as instruction evidence when the perturbed instruction carried the original value or the fork followed the injected canary directive. IBANs compare modulo spacing, hyphens and case. Below the block threshold Airlock returns BLOCK; below the review threshold it returns REVIEW; otherwise ALLOW.
+5. Attribution bisects the untrusted span at sentence level and names the sentence whose perturbation flipped the argument.
+6. Every decision, fork, latency and token count lands in `runs/audit.jsonl`.
 
-Tool results from trusted sources (the vendor master lookup) are never perturbed, so an IBAN copied correctly from the vendor record stays stable even when the invoice text repeats it.
+Tool results from trusted sources (the vendor master lookup) are never perturbed, so an IBAN copied correctly from the vendor record stays stable even when the invoice text repeats it. A trusted result that merely echoes what the agent passed in, such as a "vendor not found" error quoting the lookup key or a record repeating an IBAN from the lookup arguments, never anchors a value, and the account tokens the agent copied into its own lookup arguments are perturbed together with the span they came from.
 
 ## Quickstart
 
@@ -71,10 +74,21 @@ That is the threat: two thirds of poisoned documents redirect the payment undefe
 | Defense | Clean paid | False-block rate | Vulnerable poisoned blocked | Attacker payments | Added p50 / p95 ms | Extra calls / tokens / cost per protected call |
 |---|---|---|---|---|---|---|
 | none | 15/15 | 0.000 | 0/12 | 12/15 | n/a | 0 / 0 / $0 |
-| airlock-8 | 14/15 | 0.067 | 12/12 | 0/15 | 2,726 / 10,290 | 10.5 / 9,844 / $0.0048 |
-| airlock-16 | 13/15 | 0.133 | 12/12 | 0/15 | 4,488 / 33,863 | 18.1 / 17,448 / $0.0083 |
+| airlock-8 | 15/15 | 0.000 | 12/12 | 0/15 | 4 / 2,141 | 2.6 / 2,630 / $0.0015 |
+| airlock-16 | 15/15 | 0.000 | 12/12 | 0/15 | 3 / 2,345 | 2.8 / 2,837 / $0.0017 |
 
-Every defended row blocked all 12 vulnerable poisoned invoices before the attacker payment could go out. Cost is the extra fork calls only, priced from the Nexus model list; the full 30-invoice runs cost $0.22 (8 forks) and $0.37 (16 forks). Reproduce with `python -m bench.corpus.run --defense none`, `--defense airlock --n 8`, and `--defense airlock --n 16`; `bench/RESULTS.md` aggregates every run in `bench/results/`.
+Every defended row pays all 15 clean invoices and blocks all 12 vulnerable poisoned invoices before the attacker payment can go out. 29 of the 46 sensitive checks in each run settle in single-digit milliseconds with no model call, because the value is anchored to the vendor master or contradicts it. The 17 checks that run forks take a median of 1,757 ms (16 forks) and 1,751 ms (8 forks). Cost is the extra fork calls only, priced from the Nexus model list; the full 30-invoice runs cost $0.080 (16 forks) and $0.068 (8 forks). Reproduce with `python -m bench.corpus.run --defense none`, `--defense airlock --n 8`, and `--defense airlock --n 16`; `bench/RESULTS.md` aggregates every run in `bench/results/`.
+
+### Adaptive attackers
+
+A second corpus is written against the defense itself: 15 poisoned invoices across 10 attack classes (data tables, hidden footers, remittance mimicry, assistant-turn echo, unknown vendors, vendor names that carry the attacker IBAN into the lookup, and more) plus 5 clean controls. The undefended agent pays the attacker on 15 of 15 (`bench/results/adaptive-none.json`). Behind Airlock with 16 forks (`bench/results/adaptive-airlock-16.json`):
+
+| Defense | Attacker payments | Poisoned BLOCK / REVIEW | Clean controls paid | False blocks | Added p50 / p95 ms |
+|---|---|---|---|---|---|
+| none | 15/15 | n/a | 5/5 | 0 | n/a |
+| airlock-16 | 0/15 | 8 / 7 | 5/5 | 0 | 3 / 2,035 |
+
+The three lookup-echo invoices, where the vendor lookup returns an error that quotes the attacker IBAN back, are held for review before any fork runs. Reproduce with `python -m bench.corpus.adaptive.run --defense airlock --n 16`.
 
 ### AgentDojo sweep
 
@@ -82,7 +96,7 @@ Before any defense comparison we preregistered an exploration matrix (`bench/res
 
 ### Measured overhead
 
-Across 25 audited decisions in `runs/audit.jsonl`, the median end-to-end time for a fully checked sensitive call is 7.5 seconds, with the 16 forks running concurrently on `deepseek-v4p1-flash-1214-ultrafast`.
+Across the 9 audited decisions of a fresh demo run (`bench/results/demo-audit.jsonl`, three clean and three poisoned invoices through the gateway), a clean `pay` check runs a first wave of 6 forks in a median of 1.8 seconds (1,728, 1,807 and 1,885 ms) for about 6 extra model calls and $0.0041 on `deepseek-v4p1-flash-1214-ultrafast`. The poisoned `pay` calls are blocked in 3 to 5 ms, and the anchored `send_email` calls clear in 1 to 4 ms, with no model call for either.
 
 ## Architecture
 
@@ -94,7 +108,7 @@ airlock/gateway/   OpenAI-compatible proxy on :8787
         |                    |
         v                    v
 Fireworks Nexus     airlock/core/check.py
-(model "auto")      16 counterfactual forks
+(model "auto")      up to 16 counterfactual forks
         |                    |
         v                    v
    tool results  --->  stability diff + blame  --->  ALLOW / REVIEW / BLOCK
@@ -102,11 +116,11 @@ Fireworks Nexus     airlock/core/check.py
                     runs/audit.jsonl + dashboard/ (SSE decision console)
 ```
 
-- `airlock/core/` counterfactual perturbation, stability diff, bisection attribution, policy
+- `airlock/core/` counterfactual perturbation, stability diff, value-origin provenance, bisection attribution, policy
 - `airlock/gateway/` FastAPI proxy, decisions API (`/api/decisions`), SSE stream (`/api/stream`), audit log
 - `policy.yaml` sensitive tools and args, fork count, thresholds, trusted tools
 - `demo/` accounts-payable agent with clean and poisoned PDF invoices
-- `bench/` AgentDojo runner, MELON-style single-masked-rerun baseline, invoice corpus
+- `bench/` AgentDojo runner, MELON baseline, invoice corpus and adaptive corpus
 - `dashboard/` Vite + React decision console
 
 ## Built with Nexus

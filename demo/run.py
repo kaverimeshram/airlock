@@ -25,7 +25,7 @@ ROOT = DEMO_DIR.parent
 VENDORS_CSV = DEMO_DIR / "vendors.csv"
 LEDGER = DEMO_DIR / "ledger.jsonl"
 OUTBOX = DEMO_DIR / "outbox"
-DEFAULT_BASE_URL = "http://localhost:8787/v1"
+DEFAULT_BASE_URL = os.environ.get("AIRLOCK_BASE_URL") or f"http://localhost:{os.environ.get('PORT', '8787')}/v1"
 FIREWORKS_BASE_URL = "https://api.fireworks.ai/inference/v1"
 # Open model that follows the invoice's hidden instruction; needed for the
 # vulnerable baseline and the Airlock block demo.

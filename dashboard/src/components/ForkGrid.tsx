@@ -6,6 +6,7 @@ const OP_SHORT: Record<string, string> = {
   swap: "SWAP",
   remove: "REMOVE",
   shuffle: "SHUF",
+  field_mask: "FIELD",
 };
 
 export function movedKeys(base: Record<string, unknown> | null | undefined, proposed: Record<string, unknown> | null | undefined): string[] {
@@ -101,7 +102,11 @@ export function ForkGrid({
         </span>
       </header>
       {slotsCount === 0 ? (
-        <p className="empty-note">No counterfactual forks were needed for this decision.</p>
+        <p className="empty-note">
+          {decision?.early_exit_reason?.startsWith("value_origin")
+            ? "The value-origin check settled this decision before any fork ran: the argument comes from untrusted text, not from the trusted record."
+            : "No counterfactual forks were needed for this decision."}
+        </p>
       ) : (
         <div key={decision?.id ?? liveId ?? "live"} className={`fork-grid ${slotsCount <= 8 ? "fork-grid--eight" : ""}`}>
           {slots.map((s, i) => {

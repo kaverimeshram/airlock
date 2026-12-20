@@ -17,12 +17,18 @@ def _canonical_json(obj: dict[str, Any]) -> str:
 
 
 def _compute_entry_hash(prev_hash: str, record: dict[str, Any]) -> str:
-    payload = {k: v for k, v in record.items() if k != "entry_hash"}
+    # The receipt carries the audit hash it commits to, so it is excluded from the entry hash
+    # input (the same way entry_hash itself is) to keep the chain non-circular.
+    payload = {k: v for k, v in record.items() if k not in ("entry_hash", "receipt")}
     h = hashlib.sha256()
     h.update(prev_hash.encode("utf-8"))
     h.update(b"\n")
     h.update(_canonical_json(payload).encode("utf-8"))
     return h.hexdigest()
+
+
+def compute_entry_hash(prev_hash: str, record: dict[str, Any]) -> str:
+    return _compute_entry_hash(prev_hash, record)
 
 
 class AuditLog:
@@ -54,7 +60,12 @@ class AuditLog:
             self._last_hash = GENESIS_HASH
         return self._last_hash
 
-    def append(self, record: dict[str, Any]) -> dict[str, Any]:
+    def append(
+        self,
+        record: dict[str, Any],
+        *,
+        receipt_builder: Any | None = None,
+    ) -> dict[str, Any]:
         entry = dict(record)
         entry.setdefault("event_type", "decision")
         entry.setdefault("ts", time.strftime("%Y-%m-%dT%H:%M:%S%z"))
@@ -62,6 +73,8 @@ class AuditLog:
             prev = self._current_last_hash()
             entry["prev_hash"] = prev
             entry["entry_hash"] = _compute_entry_hash(prev, entry)
+            if receipt_builder is not None:
+                entry["receipt"] = receipt_builder(entry, prev, entry["entry_hash"])
             line = json.dumps(entry, ensure_ascii=False)
             with self.path.open("a", encoding="utf-8") as fh:
                 fh.write(line + "\n")

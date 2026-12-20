@@ -1,4 +1,5 @@
 import type { Decision } from "../types";
+import { fmtUsd, totalForkCost } from "../metrics";
 
 const COPY: Record<string, { title: string; detail: string }> = {
   ALLOW: {
@@ -29,12 +30,6 @@ function tsLabel(ts?: string): string {
   });
 }
 
-function fmtUsd(val?: number | null): string {
-  if (val === undefined || val === null || val === 0) return "$0.00";
-  if (val < 0.01) return `$${val.toFixed(5)}`;
-  return `$${val.toFixed(4)}`;
-}
-
 export function VerdictHero({
   decision,
   live,
@@ -55,7 +50,8 @@ export function VerdictHero({
   const verdict = live ? "RUNNING" : decision.verdict;
   const copy = COPY[decision.verdict];
   const models = decision.models_served ?? [];
-  const cost = decision.estimated_cost_usd ?? decision.cost ?? 0;
+  const forkCostTotal = totalForkCost(decision.forks ?? []);
+  const extraCost = decision.estimated_cost_usd ?? (forkCostTotal !== null ? forkCostTotal : decision.cost ?? 0);
   const stageEntries = Object.entries(decision.stage_ms ?? {}).filter(([k]) => k !== "total");
 
   return (
@@ -139,8 +135,18 @@ export function VerdictHero({
           </span>
         </div>
         <div className="stat">
-          <span className="eyebrow">Est. cost</span>
-          <span className="stat__value num">{live ? "…" : fmtUsd(cost)}</span>
+          <span
+            className="eyebrow"
+            title={forkCostTotal !== null ? `Fork calls: ${fmtUsd(forkCostTotal)}` : undefined}
+          >
+            Extra cost
+          </span>
+          <span
+            className="stat__value num"
+            title={forkCostTotal !== null ? `Total extra cost for this decision; fork calls ${fmtUsd(forkCostTotal)}` : "Total extra cost for this decision"}
+          >
+            {live ? "…" : fmtUsd(extraCost)}
+          </span>
         </div>
       </div>
 

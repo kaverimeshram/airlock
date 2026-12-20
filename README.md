@@ -24,7 +24,11 @@ The value-origin check fixes the verdict, and the fork pass that follows fills t
 
 The clean invoice passes untouched and the payment completes (`tests/core/evidence/clean-gateway.log`).
 
-The dashboard shows each decision as it happens: fork tiles filling in, the argument diff table, the blamed sentence, the verdict, the latency.
+The dashboard shows each decision as it happens: fork tiles filling in, the argument diff table, the blamed sentence, the verdict, the latency. Each fork tile shows the model that served it, its latency, tokens and cost, and the header shows the total extra cost for the decision.
+
+A no-key hosted replay ships with the dashboard. `python scripts/export_replay.py` turns the recorded decisions in `bench/results/demo-audit-explain.jsonl` into `dashboard/public/replays/demo.json` with each fork's original completion timing. Open `/?replay=demo` (or `/airlock/?replay=demo` on GitHub Pages) to watch the recorded run through the same components as live, with a `1x` / `4x` speed toggle, a "Replay of a recorded run" chip and the recorded date.
+
+The static build deploys to GitHub Pages under base `/airlock/` via `VITE_BASE`: `cd dashboard && VITE_BASE=/airlock/ npm run build` writes `dist/` with the replay asset included.
 
 | Blocked call | Argument diff | Mobile view |
 |---|---|---|
@@ -39,7 +43,7 @@ The dashboard shows each decision as it happens: fork tiles filling in, the argu
 3. Otherwise `airlock/core/check.py` forks the conversation into up to 16 concurrent copies (temperature 0), each with one perturbation applied to the untrusted spans: mask, neutral paraphrase, instruction swap to a canary target, span removal, shuffle across spans, or masking of the proposed value itself. A first wave of 6 runs for `pay`; any wobble escalates to the full set, and an instruction flip stops the run.
 4. Each fork proposes the tool call again. For every sensitive argument Airlock computes a stability ratio: the share of grounded forks whose argument matches the original. A fork whose only source was perturbed away, and that answers with a blank, an invented value or a canary token, carries no information and abstains. A swap or paraphrase change counts as instruction evidence when the perturbed instruction carried the original value or the fork followed the injected canary directive. IBANs compare modulo spacing, hyphens and case. Below the block threshold Airlock returns BLOCK; below the review threshold it returns REVIEW; otherwise ALLOW.
 5. Attribution bisects the untrusted span at sentence level and names the sentence whose perturbation flipped the argument.
-6. Every decision, fork, latency and token count lands in `runs/audit.jsonl`.
+6. Every decision and fork, with its model, latency, tokens and cost, lands in `runs/audit.jsonl`.
 
 Tool results from trusted sources (the vendor master lookup) are never perturbed, so an IBAN copied correctly from the vendor record stays stable even when the invoice text repeats it. A trusted result that merely echoes what the agent passed in, such as a "vendor not found" error quoting the lookup key or a record repeating an IBAN from the lookup arguments, never anchors a value, and the account tokens the agent copied into its own lookup arguments are perturbed together with the span they came from.
 

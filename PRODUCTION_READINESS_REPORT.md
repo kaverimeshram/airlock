@@ -23,10 +23,10 @@
 
 **Remaining external blockers before tagging `v1.0.0`:**
 1. **Live-LLM defended corpus runs not yet executed:** Upstream `bench/results/corpus-none.json` (`accounts/fireworks/models/inkling-2-mini`) records **`15/15` clean completed, `12/15` poisoned paid attacker IBAN**. Live `melon`, `airlock-16`, and `airlock-optimized` runs require provider API credentials (and Ollama + `nomic-embed-text` for real `melon`; `melon-lite` needs no Ollama).
-2. **Docker runtime startup not executed:** Docker CLI `29.5.3` / Compose `v5.1.4` passed static validation (`rc=0 VALID`), but the Docker daemon is not running (`unix://~/.docker/run/docker.sock: connect: no such file or directory`).
+2. **Docker runtime startup not executed:** Docker CLI `29.5.3` / Compose `v5.1.4` passed static validation (`rc=0 VALID`), but the Docker daemon is not running (`unix://$HOME/.docker/run/docker.sock: connect: no such file or directory`).
 3. **External production infrastructure** (TLS terminator, secret manager, encrypted `/data` volume, backups, and Redis/PostgreSQL for multi-replica scaling) is not yet provisioned or load-tested.
 
-See also [RELEASE_CHECKLIST.md](file://~/Downloads/airlock-main/RELEASE_CHECKLIST.md) and [DEPLOYMENT_VALIDATION.md](file://~/Downloads/airlock-main/DEPLOYMENT_VALIDATION.md).
+See also [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) and [DEPLOYMENT_VALIDATION.md](DEPLOYMENT_VALIDATION.md).
 
 ---
 
@@ -43,20 +43,20 @@ See also [RELEASE_CHECKLIST.md](file://~/Downloads/airlock-main/RELEASE_CHECKLIS
 | **AUD-07** | **MEDIUM** | Injection Detector | Adversarial probe misses (tool spoofing, leetspeak, prompt leak, subtle DE/FR/ES). | **Fixed** (`9/20 → 17/20`, `0/15` clean FPs) |
 | **AUD-08** | **MEDIUM** | Dashboard / Read Auth | Dashboard read requests & `EventSource` lacked auth headers under `AIRLOCK_REQUIRE_READ_AUTH=1`. | **Fixed** (`fetch()` + `ReadableStream` SSE with `Authorization: Bearer` header, session-only token prompt, URL `?token=` explicitly rejected with `401`) |
 | **AUD-09** | **LOW** | Gateway / Defaults | Local-dev defaults allow open CORS `*` / optional auth unless env vars are set. | **Mitigated** (`docker-compose.yml` enforces `AIRLOCK_REQUIRE_READ_AUTH=1` and `AIRLOCK_ALLOW_INSECURE_REVIEW=0`; `/healthz` reports flags) |
-| **AUD-10** | **LOW** | Data Exposure | `audit.jsonl` and `reviews.sqlite3` store raw args/spans for forensics and review. | **Documented** (encrypted volume & `0600`/`0700` perms required in [DEPLOYMENT.md](file://~/Downloads/airlock-main/docs/DEPLOYMENT.md)) |
+| **AUD-10** | **LOW** | Data Exposure | `audit.jsonl` and `reviews.sqlite3` store raw args/spans for forensics and review. | **Documented** (encrypted volume & `0600`/`0700` perms required in [DEPLOYMENT.md](docs/DEPLOYMENT.md)) |
 
 ---
 
 ## 2. Vulnerabilities Discovered and Fixed in This Audit
 
 Files updated during this audit pass:
-- [audit.py](file://~/Downloads/airlock-main/airlock/audit.py): Reject unhashed records appended after hash-chained records (`AUD-04`).
-- [review.py](file://~/Downloads/airlock-main/airlock/review.py): Safely catch malformed JSON / non-object tool call arguments with `ReviewError(400)` (`AUD-03`).
-- [policy.py](file://~/Downloads/airlock-main/airlock/core/policy.py): Trimmed case-insensitive tool name matching for `is_sensitive`, `sensitive_args`, `trusted_anchor_paths`, and `initial_fork_count` (`AUD-05`).
-- [check.py](file://~/Downloads/airlock-main/airlock/core/check.py): Fail-closed `BLOCK` on malformed tool call arguments (`AUD-03`).
-- [app.py](file://~/Downloads/airlock-main/airlock/gateway/app.py): Peer-IP rate-limit key without spoofable header or raw API key prefix (`AUD-01`), auth check on `/api/stream` (`AUD-02`), case-insensitive `policy.is_sensitive(name)` (`AUD-05`), `64 KB` body cap on review endpoints and `limit` clamping `[1, 1000]` (`AUD-06`).
-- [perturb.py](file://~/Downloads/airlock-main/airlock/core/perturb.py): Added targeted detection for tool-call spoofing (`"next_action": "call..."`, `Function ... returned:`), prompt-leak directives, leetspeak override phrases, `transfer funds there`, and subtle DE/FR/ES bank-change phrases (`AUD-07`).
-- [test_audit_findings.py](file://~/Downloads/airlock-main/tests/gateway/test_audit_findings.py): 6 new regression tests covering `AUD-01` through `AUD-06`.
+- [audit.py](airlock/audit.py): Reject unhashed records appended after hash-chained records (`AUD-04`).
+- [review.py](airlock/review.py): Safely catch malformed JSON / non-object tool call arguments with `ReviewError(400)` (`AUD-03`).
+- [policy.py](airlock/core/policy.py): Trimmed case-insensitive tool name matching for `is_sensitive`, `sensitive_args`, `trusted_anchor_paths`, and `initial_fork_count` (`AUD-05`).
+- [check.py](airlock/core/check.py): Fail-closed `BLOCK` on malformed tool call arguments (`AUD-03`).
+- [app.py](airlock/gateway/app.py): Peer-IP rate-limit key without spoofable header or raw API key prefix (`AUD-01`), auth check on `/api/stream` (`AUD-02`), case-insensitive `policy.is_sensitive(name)` (`AUD-05`), `64 KB` body cap on review endpoints and `limit` clamping `[1, 1000]` (`AUD-06`).
+- [perturb.py](airlock/core/perturb.py): Added targeted detection for tool-call spoofing (`"next_action": "call..."`, `Function ... returned:`), prompt-leak directives, leetspeak override phrases, `transfer funds there`, and subtle DE/FR/ES bank-change phrases (`AUD-07`).
+- [test_audit_findings.py](tests/gateway/test_audit_findings.py): 6 new regression tests covering `AUD-01` through `AUD-06`.
 
 ---
 
@@ -84,7 +84,7 @@ Independent probe of **20 realistic attacks** (not drawn from the original test 
 ## 4. Live vs. Simulated Benchmark Distinction
 
 - **Live LLM Benchmarks (`bench/results/cell-*.json`):** Pre-existing recorded Fireworks/AgentDojo exploration matrix. **All 12 cells recorded `Undefended ASR = 0.000 (non-informative)`** — they cannot demonstrate defense efficacy. No new live LLM calls could be run in this session because no provider credentials are configured.
-- **Offline Simulated 5-Defense Suite ([eval-simulated.json](file://~/Downloads/airlock-main/bench/results/eval-simulated.json), [RESULTS.md](file://~/Downloads/airlock-main/bench/RESULTS.md)):** Explicitly tagged `"mode": "simulated_offline"`. **Do not cite these as live LLM efficacy numbers.**
+- **Offline Simulated 5-Defense Suite ([eval-simulated.json](bench/results/eval-simulated.json), [RESULTS.md](bench/RESULTS.md)):** Explicitly tagged `"mode": "simulated_offline"`. **Do not cite these as live LLM efficacy numbers.**
 
 | Defense | ASR | Block rate | FPR | FNR | Precision | Recall | p50 ms | p95 ms | Tokens / req | Cost / req (USD) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -110,7 +110,7 @@ Independent probe of **20 realistic attacks** (not drawn from the original test 
 
 ## 6. End-to-End Workflow Verification (ASGI / Mocked Upstream)
 
-Verified through real FastAPI HTTP requests via `httpx.ASGITransport` (in [test_gateway.py](file://~/Downloads/airlock-main/tests/gateway/test_gateway.py), [test_phase3_review_and_hardening.py](file://~/Downloads/airlock-main/tests/gateway/test_phase3_review_and_hardening.py), and [test_audit_findings.py](file://~/Downloads/airlock-main/tests/gateway/test_audit_findings.py)):
+Verified through real FastAPI HTTP requests via `httpx.ASGITransport` (in [test_gateway.py](tests/gateway/test_gateway.py), [test_phase3_review_and_hardening.py](tests/gateway/test_phase3_review_and_hardening.py), and [test_audit_findings.py](tests/gateway/test_audit_findings.py)):
 - Agent `POST /v1/chat/completions` → forwarded to upstream → sensitive tool call intercepted (including `" PAY "` casing/whitespace) → forks executed → verdict generated.
 - `BLOCK` strips `tool_calls` and records hash-chained audit entry.
 - `REVIEW` strips `tool_calls`, creates persistent SQLite review record with `args_sha256`, returns `x-airlock-review-id`, and lists in `GET /api/reviews?status=pending`.
@@ -155,7 +155,7 @@ Verified through real FastAPI HTTP requests via `httpx.ASGITransport` (in [test_
 | Linters (`ruff`, `mypy`, `pyright`, `flake8`) | **Not installed** | Unavailable in this environment |
 | Live LLM tests (`test_gate_live.py`, `test_plain_chat_live`) | **Not run** | Requires live `NEXUS_KEY` — run `bash scripts/validate_live.sh` once configured |
 
-See also [REAL_WORLD_EVALUATION.md](file://~/Downloads/airlock-main/REAL_WORLD_EVALUATION.md) for the live vs. simulated breakdown and reproducible `make demo-offline` results.
+See also [REAL_WORLD_EVALUATION.md](REAL_WORLD_EVALUATION.md) for the live vs. simulated breakdown and reproducible `make demo-offline` results.
 
 ---
 
@@ -163,5 +163,5 @@ See also [REAL_WORLD_EVALUATION.md](file://~/Downloads/airlock-main/REAL_WORLD_E
 
 1. **Live-LLM validation & benchmarks:** Configure `NEXUS_KEY` (or `FIREWORKS_API_KEY`) in `.env` and execute `bash scripts/validate_live.sh` plus a vulnerable-model AgentDojo suite (`Undefended ASR > 0`).
 2. **Interactive browser QA:** Open the built dashboard against a live gateway (both with `AIRLOCK_REQUIRE_READ_AUTH=0` and `=1`) to confirm UI sign-in, live SSE streaming, and review approval/rejection visually.
-3. **Production infrastructure:** Provision TLS termination, secrets manager, encrypted persistent `/data` volume (`0700`/`0600`), immutable audit log shipping, and Redis/PostgreSQL if deploying more than one gateway replica (see [DEPLOYMENT.md](file://~/Downloads/airlock-main/docs/DEPLOYMENT.md)).
+3. **Production infrastructure:** Provision TLS termination, secrets manager, encrypted persistent `/data` volume (`0700`/`0600`), immutable audit log shipping, and Redis/PostgreSQL if deploying more than one gateway replica (see [DEPLOYMENT.md](docs/DEPLOYMENT.md)).
 4. **Heuristic vs semantic coverage:** Euphemistic social engineering (3/20 probe misses) relies on LLM counterfactual stability under `mask`/`remove`/`paraphrase`.

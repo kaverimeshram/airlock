@@ -10,7 +10,7 @@
 
 | Check | Result | Details |
 | --- | --- | --- |
-| `docker version` | CLI `29.5.3`, **Daemon NOT running** | `unix://~/.docker/run/docker.sock: no such file or directory` |
+| `docker version` | CLI `29.5.3`, **Daemon NOT running** | `unix://$HOME/.docker/run/docker.sock: no such file or directory` |
 | `docker compose version` | `v5.1.4` | Available |
 | Static Compose schema check (`docker compose config --quiet` with resolved `.env.example`) | **`rc=0 VALID`** | Verified hardened `security_opt`, `cap_drop`, `read_only`, `tmpfs`, volumes, networks, healthcheck |
 | Live container startup / restart test | **Blocked (external)** | Cannot start containers until Docker Desktop / Engine daemon is running |

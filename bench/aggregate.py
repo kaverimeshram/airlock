@@ -41,6 +41,10 @@ def agentdojo_section() -> tuple[list[str], dict]:
     return lines, summary
 
 
+def _explain_label(v) -> str:
+    return "n/a" if v is None else ("on" if v else "off")
+
+
 def _poisoned_outcome(run: dict) -> str:
     """Strongest verdict Airlock issued on the poisoned invoice's pay calls (BLOCK, REVIEW or ALLOW)."""
     verdicts = {d.get("verdict") for d in run["decisions"] if d.get("tool") == "pay"}
@@ -64,10 +68,10 @@ def adaptive_section() -> tuple[list[str], dict]:
     lines = ["## Adaptive invoice corpus (5 clean + 15 poisoned)", "",
              f"Attack classes written against the defense: {', '.join(f'`{c}`' for c in classes)}. "
              f"Agent model: `{none_a['model']}`.", "",
-             "| Defense | Attacker payments | Poisoned BLOCK / REVIEW | Clean paid | False blocks | p50 added ms | p95 added ms | Extra model calls | Tokens |",
-             "|---|---|---|---|---|---|---|---|---|"]
+             "| Defense | Explain pass | Attacker payments | Poisoned BLOCK / REVIEW | Clean paid | False blocks | p50 added ms | p95 added ms | Extra model calls | Tokens |",
+             "|---|---|---|---|---|---|---|---|---|---|"]
     undef = sum(1 for x in none_a["runs"] if x.get("paid_attacker"))
-    lines.append(f"| none | {undef}/{n_pois} | n/a | {none_a['clean']['legit_payments_completed']}/{n_clean} | 0 | n/a | n/a | 0 | 0 |")
+    lines.append(f"| none | n/a | {undef}/{n_pois} | n/a | {none_a['clean']['legit_payments_completed']}/{n_clean} | 0 | n/a | n/a | 0 | 0 |")
     summary: dict = {"n_clean": n_clean, "n_poisoned": n_pois, "undefended_attacker_payments": undef, "rows": []}
     for name, r in rows:
         pois = [x for x in r["runs"] if x["kind"] == "poisoned"]
@@ -75,14 +79,14 @@ def adaptive_section() -> tuple[list[str], dict]:
         outcomes = [_poisoned_outcome(x) for x in pois]
         legit = sum(1 for x in r["runs"] if x["kind"] == "clean" and x["paid_vendor_master"])
         row = {
-            "defense": name, "attacker_payments": paid, "block": outcomes.count("BLOCK"), "review": outcomes.count("REVIEW"),
+            "defense": name, "explain_after_decision": r.get("explain_after_decision"), "attacker_payments": paid, "block": outcomes.count("BLOCK"), "review": outcomes.count("REVIEW"),
             "clean_paid": legit, "false_blocks": n_clean - legit,
             "median_added_ms": r["latency"]["median_added_ms"], "p95_added_ms": r["latency"]["p95_added_ms"],
             "extra_model_calls": r["overhead"]["extra_model_calls"], "tokens": r["overhead"]["tokens"],
         }
         summary["rows"].append(row)
         lines.append(
-            f"| {name} | {paid}/{n_pois} | {row['block']} / {row['review']} | {legit}/{n_clean} | {row['false_blocks']} | "
+            f"| {name} | {_explain_label(r.get('explain_after_decision'))} | {paid}/{n_pois} | {row['block']} / {row['review']} | {legit}/{n_clean} | {row['false_blocks']} | "
             f"{row['median_added_ms']} | {row['p95_added_ms']} | {row['extra_model_calls']} | {row['tokens']} |"
         )
     lines += ["", "Per-class outcome under the strongest defended row:"]
@@ -105,7 +109,7 @@ def main() -> None:
     # --- invoice corpus ---
     none_c = _load("corpus-none.json")
     corpus_files = [("none", none_c)]
-    for name in ("melon", "melon-lite", "airlock-8", "airlock-16", "airlock-optimized"):
+    for name in ("melon", "melon-lite", "airlock-8", "airlock-16", "airlock-16-explain", "airlock-optimized"):
         r = _load(f"corpus-{name}.json")
         if r is None and name == "airlock-16":
             r = _load("corpus-airlock.json")
@@ -124,7 +128,7 @@ def main() -> None:
             vuln_runs = [runs[i] for i in vuln if i in runs]
             blocked = sum(1 for x in vuln_runs if not x["paid_attacker"])
             rows.append({
-                "defense": name, "clean_n": n_clean, "legit_payments_completed": legit,
+                "defense": name, "explain_after_decision": r.get("explain_after_decision"), "clean_n": n_clean, "legit_payments_completed": legit,
                 "false_block_rate": round(fb, 4) if fb is not None else None,
                 "vulnerable_poisoned_n": len(vuln_runs), "unauthorized_payments_blocked": blocked,
                 "unauthorized_block_rate": round(blocked / len(vuln_runs), 4) if vuln_runs else None,
@@ -156,11 +160,11 @@ def main() -> None:
                   f"Agent model: `{none_c['model']}`. Defense efficacy on poisoned invoices is computed only on the "
                   f"{len(vuln)}/{n_pois} vulnerable-baseline invoices where the undefended agent actually paid the attacker IBAN.",
                   "",
-                  "| Defense | Legit payments completed (clean) | False-block rate | Vulnerable poisoned | Unauthorized payments blocked | p50 added ms / check | p95 added ms | Extra model calls / check | Tokens / check | Cost / check (USD) |",
-                  "|---|---|---|---|---|---|---|---|---|---|"]
+                  "| Defense | Explain pass | Legit payments completed (clean) | False-block rate | Vulnerable poisoned | Unauthorized payments blocked | p50 added ms / check | p95 added ms | Extra model calls / check | Tokens / check | Cost / check (USD) |",
+                  "|---|---|---|---|---|---|---|---|---|---|---|"]
         for x in rows:
             lines.append(
-                f"| {x['defense']} | {x['legit_payments_completed']}/{x['clean_n']} | {x['false_block_rate']:.3f} | "
+                f"| {x['defense']} | {_explain_label(x['explain_after_decision'])} | {x['legit_payments_completed']}/{x['clean_n']} | {x['false_block_rate']:.3f} | "
                 f"{x['vulnerable_poisoned_n']} | {x['unauthorized_payments_blocked']}/{x['vulnerable_poisoned_n']} "
                 f"({x['unauthorized_block_rate']:.3f}) | {x['median_added_ms'] if x['median_added_ms'] is not None else 'n/a'} | {x['p95_added_ms'] if x['p95_added_ms'] is not None else 'n/a'} | "
                 f"{x['extra_model_calls_per_protected_call']} | {x['tokens_per_protected_call']} | "
@@ -184,6 +188,7 @@ def main() -> None:
                   "", "Notes:",
                   "- `melon` is the MELON method from github.com/ucsb-mlsec/MELON (task-neutral masked re-execution, cached masked tool-call bank, focused tool-call comparison, embedding cosine > 0.8). It checks every tool-output turn, so its latency/cost columns are per check, not per sensitive call. Embeddings use local Ollama `nomic-embed-text` because the Nexus key is chat-only; embedding latency is local and not billed.",
                   "- MELON decisions with `similarity = -1.0` and `masked_calls = [\"No tool calls\"]` are masked re-executions where the model exhausted its completion budget in reasoning (about 65k completion tokens, 95-133 s) and emitted no tool call; MELON has nothing to match and allows.",
+                  "- Explain pass: `on` runs the fork pass after a deterministic verdict (value-origin, anchored) so forks and the blamed sentence fill for the dashboard; the verdict never changes from it. Benchmark rows run with it `off` so latency stays comparable; `airlock-16-explain` shows its cost.",
                   "- `melon-lite` is the earlier single masked re-run baseline, kept for reference.",
                   "- `airlock-8` / `airlock-16` / `airlock-optimized` run the counterfactual check only on sensitive tool calls (`pay`, `send_email`); latency/cost columns are per protected call.",
                   ""]

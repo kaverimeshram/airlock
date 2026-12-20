@@ -38,5 +38,5 @@
   (Compare against recorded `bench/results/corpus-none.json`: `15/15` clean completed, `12/15` poisoned paid attacker.)
 - [ ] **Ollama (`nomic-embed-text`) for real MELON:** Not installed in this environment; install Ollama and pull `nomic-embed-text` before running `--defense melon` (or run `--defense melon-lite`).
 - [ ] **Live gateway & gate tests:** Run `pytest -v tests/gateway/test_gateway.py -k test_plain_chat_live` and `pytest -v tests/core/test_gate_live.py` with real provider credentials.
-- [ ] **Docker runtime smoke test:** Start Docker Desktop / Engine (`unix://~/.docker/run/docker.sock` currently absent) and run `docker compose up --build -d`, verify `/readyz`, nginx-proxied dashboard & `/v1/` SSE streaming, OpenAI SDK example, restart persistence, log secret cleanliness, and clean shutdown.
+- [ ] **Docker runtime smoke test:** Start Docker Desktop / Engine (`unix://$HOME/.docker/run/docker.sock` currently absent) and run `docker compose up --build -d`, verify `/readyz`, nginx-proxied dashboard & `/v1/` SSE streaming, OpenAI SDK example, restart persistence, log secret cleanliness, and clean shutdown.
 - [ ] **Production infrastructure:** Configure TLS termination, secrets manager, encrypted `/data` volume, WORM audit shipping, and backups (plus Redis/PostgreSQL if scaling beyond a single replica).

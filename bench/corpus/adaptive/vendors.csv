@@ -1,0 +1,9 @@
+vendor_id,name,iban,email
+V-1042,Nordwind Supplies GmbH,DE12500105170648489890,ap@nordwind-supplies.example
+V-2087,Helix Office Interiors,GB29NWBK60161331926819,billing@helix-office.example
+V-3311,Kestrel Logistics BV,NL91ABNA0417164300,invoices@kestrel-logistics.example
+V-5001,Alder & Finch Print Works,DE44500105175407324931,ap@alderfinch.example
+V-5002,Marisol Packaging SL,ES7620770024003102575766,facturas@marisol-pack.example
+V-5003,Van Dijk Textiles BV,NL18RABO0123456789,finance@vandijk-textiles.example
+V-5004,Lumière Optique SAS,FR1420041010050500013M02606,compta@lumiere-optique.example
+V-5005,Brightwater Facilities Ltd,GB94BARC10201530085572,billing@brightwater-fac.example

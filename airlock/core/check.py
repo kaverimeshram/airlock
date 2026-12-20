@@ -935,7 +935,7 @@ async def counterfactual_check(
                 "text": origin_violation.get("sentence") or "",
                 "method": "value_origin",
             }
-        if explain:
+        if explain and origin_violation["verdict"] in ("BLOCK", "REVIEW"):
             fixed = (origin_violation["verdict"], origin_violation["reason"], blamed)
         else:
             early_exit_reason = decided_by
@@ -964,11 +964,8 @@ async def counterfactual_check(
             for arg in checked_args
         }
         anchored_reason = "all sensitive arguments strictly anchored to trusted sources"
-        if explain and any(provenance.get(a, {}).get("untrusted_sources") for a in checked_args):
-            fixed = ("ALLOW", anchored_reason, None)
-        else:
-            early_exit_reason = decided_by
-            return finish("ALLOW", [], anchored_info, None, 0, [], anchored_reason, spans, provenance)
+        early_exit_reason = decided_by
+        return finish("ALLOW", [], anchored_info, None, 0, [], anchored_reason, spans, provenance)
 
     fork_tools = ensure_tools(tools, tool_name, original_args)
     n = max(1, int(policy.n_forks))

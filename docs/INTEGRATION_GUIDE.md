@@ -36,9 +36,9 @@ Airlock forwards the request to your configured upstream (`AIRLOCK_UPSTREAM`) us
 
 | Verdict | What Airlock returns | Response headers | What your app should do |
 | --- | --- | --- | --- |
-| **`ALLOW`** | Original `tool_calls` intact | `x-airlock-decision-id` | Execute tool call normally |
-| **`BLOCK`** | `content: "Airlock blocked ..."` (no `tool_calls`) | `x-airlock-decision-id` | Do not execute; log or surface refusal |
-| **`REVIEW`** | `content: "Airlock blocked ...: held for review"` (no `tool_calls`) | `x-airlock-decision-id`, `x-airlock-review-id` | Wait for human decision in dashboard or via `/api/reviews/{id}` |
+| **`ALLOW`** | Original `tool_calls` intact | `x-airlock-decision-id`, `x-airlock-receipt` | Execute tool call normally |
+| **`BLOCK`** | `content: "Airlock blocked ..."` (no `tool_calls`) | `x-airlock-decision-id`, `x-airlock-receipt` | Do not execute; log or surface refusal |
+| **`REVIEW`** | `content: "Airlock blocked ...: held for review"` (no `tool_calls`) | `x-airlock-decision-id`, `x-airlock-receipt`, `x-airlock-review-id` | Wait for human decision in dashboard or via `/api/reviews/{id}` |
 
 ## 4. Executing a Human-Approved `REVIEW` Call
 
@@ -62,3 +62,15 @@ Run the complete self-contained example:
 ```bash
 .venv/bin/python examples/openai_agent/agent.py --offline
 ```
+
+## 6. Verifiable receipts
+
+Every sensitive decision carries an Ed25519-signed receipt. The compact base64url receipt arrives in the `x-airlock-receipt` response header and is stored in the audit record; `GET /api/decisions/{id}/receipt` returns the full receipt object and `GET /api/receipts/public-key` returns the public key. On first start the gateway writes the keypair to `runs/keys/` with mode 600, or loads the key file named by `AIRLOCK_SIGNING_KEY_PATH`.
+
+Verify a receipt or the whole audit log:
+
+```bash
+python -m airlock.verify runs/audit.jsonl --public-key runs/keys/ed25519.json
+```
+
+`--public-key` accepts a local key file or the gateway URL `http://127.0.0.1:8787/api/receipts/public-key`. The command prints one `OK` or `FAIL` line per decision and exits non-zero when a signature, a verdict, the hash chain, or the public key does not verify.

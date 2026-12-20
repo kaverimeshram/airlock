@@ -37,7 +37,9 @@ from airlock.gateway.security import (
     provider_api_key,
     redact_secrets,
 )
+from airlock.receipts import build_receipt
 from airlock.review import ReviewError, ReviewStore, canonical_args_hash
+from airlock.signing import SigningKey
 
 ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(ROOT / ".env")
@@ -176,12 +178,21 @@ def create_app(
     max_body_bytes: int | None = None,
     review_ttl_s: int | None = None,
     max_sse_clients: int | None = None,
+    signing_key_path: str | Path | None = None,
 ) -> FastAPI:
     upstream_base = (upstream or os.environ.get("AIRLOCK_UPSTREAM", "https://api.fireworks.ai/inference/v1")).rstrip("/")
     default_model = model or os.environ.get("AIRLOCK_MODEL", "auto")
     pol_path = Path(policy_path or os.environ.get("AIRLOCK_POLICY", str(ROOT / "policy.yaml")))
     audit_file = Path(audit_path or os.environ.get("AIRLOCK_AUDIT", str(ROOT / "runs" / "audit.jsonl")))
     audit = AuditLog(audit_file)
+    env_key_path = (os.environ.get("AIRLOCK_SIGNING_KEY_PATH") or "").strip()
+    if signing_key_path is not None:
+        key_file = Path(signing_key_path)
+    elif env_key_path:
+        key_file = Path(env_key_path)
+    else:
+        key_file = audit_file.parent / "keys" / "ed25519.json"
+    signing_key = SigningKey.load_or_create(key_file)
     rev_path = Path(review_db_path or os.environ.get("AIRLOCK_REVIEW_DB", str(audit_file.parent / "reviews.sqlite3")))
     rev_ttl = int(review_ttl_s if review_ttl_s is not None else os.environ.get("AIRLOCK_REVIEW_TTL_S", "3600"))
     reviews = ReviewStore(rev_path, default_ttl_s=rev_ttl)
@@ -236,11 +247,13 @@ def create_app(
         expose_headers=[
             "x-airlock-decision-id",
             "x-airlock-decision-ids",
+            "x-airlock-receipt",
             "x-airlock-review-id",
             "x-airlock-request-id",
         ],
     )
     app.state.audit = audit
+    app.state.signing_key = signing_key
     app.state.reviews = reviews
     app.state.hub = hub
     app.state.http = httpx.AsyncClient(timeout=httpx.Timeout(upstream_timeout_s, connect=15.0))
@@ -401,6 +414,27 @@ def create_app(
         if rec is None:
             return JSONResponse({"error": f"decision {decision_id} not found"}, status_code=404)
         return rec
+
+    @app.get("/api/decisions/{decision_id}/receipt")
+    async def get_decision_receipt(decision_id: str, request: Request) -> Any:
+        denied = _check_read_auth(request)
+        if denied:
+            return denied
+        rec = audit.get(decision_id)
+        if rec is None:
+            return JSONResponse({"error": f"decision {decision_id} not found"}, status_code=404)
+        receipt = rec.get("receipt")
+        if not isinstance(receipt, dict):
+            return JSONResponse({"error": f"decision {decision_id} has no receipt"}, status_code=404)
+        return receipt
+
+    @app.get("/api/receipts/public-key")
+    async def get_receipt_public_key() -> dict[str, Any]:
+        return {
+            "algorithm": "ed25519",
+            "public_key": signing_key.public_key_b64(),
+            "public_key_hex": signing_key.public_key_hex(),
+        }
 
     @app.get("/api/audit")
     async def list_audit_events(
@@ -674,10 +708,15 @@ def create_app(
             rec["models_served"] = list(rec["models_served"]) + [model_served]
         rec["cost"] = cost
         rec["check_ms"] = check_ms
+        rec["policy_version"] = str(getattr(policy, "policy_version", "") or "")
         if upstream_id:
             rec["upstream_id"] = upstream_id
         rec["attack_category"] = classify_decision(rec)
-        return audit.append(rec)
+
+        def _receipt(entry: dict[str, Any], prev_hash: str, audit_hash: str) -> dict[str, Any]:
+            return build_receipt(signing_key, entry, prev_hash, audit_hash)
+
+        return audit.append(rec, receipt_builder=_receipt)
 
     @app.post("/v1/chat/completions")
     async def chat_completions(request: Request) -> Any:
@@ -742,6 +781,7 @@ def create_app(
         cost = usage.get("cost")
         decision_ids: list[str] = []
         review_ids: list[str] = []
+        first_receipt: str | None = None
         outcome = "ALLOW"
         blocking_tool: str | None = None
         blocking_reason: str | None = None
@@ -806,6 +846,10 @@ def create_app(
                 check_ms = int((time.monotonic() - t0) * 1000)
                 rec = _record(dec_id, decision, tc, model_served, cost, completion.get("id"), check_ms, request_id)
                 decision_ids.append(dec_id)
+                if first_receipt is None:
+                    receipt_obj = rec.get("receipt")
+                    if isinstance(receipt_obj, dict) and isinstance(receipt_obj.get("compact"), str):
+                        first_receipt = receipt_obj["compact"]
                 if "on_fork" not in check_params:
                     for fork in getattr(decision, "forks", []) or []:
                         hub.publish("fork", {"decision_id": dec_id, "fork": _jsonable(fork)})
@@ -836,6 +880,13 @@ def create_app(
         out_headers: dict[str, str] = {"x-airlock-request-id": request_id}
         if decision_ids:
             out_headers["x-airlock-decision-id"] = decision_ids[0]
+            if first_receipt is None:
+                rec0 = audit.get(decision_ids[0])
+                receipt0 = rec0.get("receipt") if isinstance(rec0, dict) else None
+                if isinstance(receipt0, dict) and isinstance(receipt0.get("compact"), str):
+                    first_receipt = receipt0["compact"]
+            if first_receipt is not None:
+                out_headers["x-airlock-receipt"] = first_receipt
         if len(decision_ids) > 1:
             out_headers["x-airlock-decision-ids"] = ",".join(decision_ids)
         if review_ids:

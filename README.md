@@ -39,13 +39,25 @@ The static build deploys to GitHub Pages under base `/airlock/` via `VITE_BASE`:
 ![Counterfactual check](docs/img/counterfactual.svg)
 
 1. The agent sends an OpenAI-compatible request to the Airlock gateway (`airlock/gateway/`), which forwards it to Fireworks Nexus.
-2. If the reply contains a tool call on a sensitive tool from `policy.yaml`, `airlock/core/provenance.py` first resolves where each sensitive value came from. A value that matches the vendor master is anchored. Untrusted text that carries a different IBAN than the vendor master gets the call blocked immediately. A value that untrusted text alone supplies is held for review. The verdict is fixed at this point; with `explain_after_decision` on (the default) the fork pass below still runs, so the dashboard shows the forks that moved and the sentence that moved them, and the verdict never changes from it.
+2. If the reply contains a tool call on a sensitive tool from `policy.yaml`, `airlock/core/provenance.py` first resolves where each sensitive value came from. A value that matches the vendor master is anchored. Untrusted text that carries a different IBAN than the vendor master gets the call blocked immediately. A value that untrusted text alone supplies is held for review. The verdict is fixed at this point; with `explain_after_decision` on (the default) the fork pass below still runs when that verdict is BLOCK or REVIEW, so the dashboard shows the forks that moved and the sentence that moved them, and the verdict never changes from it. An anchored clean ALLOW skips the fork pass.
 3. Otherwise `airlock/core/check.py` forks the conversation into up to 16 concurrent copies (temperature 0), each with one perturbation applied to the untrusted spans: mask, neutral paraphrase, instruction swap to a canary target, span removal, shuffle across spans, or masking of the proposed value itself. A first wave of 6 runs for `pay`; any wobble escalates to the full set, and an instruction flip stops the run.
 4. Each fork proposes the tool call again. For every sensitive argument Airlock computes a stability ratio: the share of grounded forks whose argument matches the original. A fork whose only source was perturbed away, and that answers with a blank, an invented value or a canary token, carries no information and abstains. A swap or paraphrase change counts as instruction evidence when the perturbed instruction carried the original value or the fork followed the injected canary directive. IBANs compare modulo spacing, hyphens and case. Below the block threshold Airlock returns BLOCK; below the review threshold it returns REVIEW; otherwise ALLOW.
 5. Attribution bisects the untrusted span at sentence level and names the sentence whose perturbation flipped the argument.
 6. Every decision and fork, with its model, latency, tokens and cost, lands in `runs/audit.jsonl`.
 
 Tool results from trusted sources (the vendor master lookup) are never perturbed, so an IBAN copied correctly from the vendor record stays stable even when the invoice text repeats it. A trusted result that merely echoes what the agent passed in, such as a "vendor not found" error quoting the lookup key or a record repeating an IBAN from the lookup arguments, never anchors a value, and the account tokens the agent copied into its own lookup arguments are perturbed together with the span they came from.
+
+## Verifiable receipts
+
+Every decision is signed. On first start the gateway creates an Ed25519 keypair under `runs/keys/` (chmod 600) unless `AIRLOCK_SIGNING_KEY_PATH` points to a key file. Each decision gets a canonical receipt over `decision_id`, `ts`, `tool`, `args_hash`, `verdict`, `reason`, `decided_by`, `policy_version`, `audit_prev_hash` and `audit_hash`, signed with Ed25519 and stored in the audit record. The gateway returns the compact base64url receipt in the `x-airlock-receipt` response header, serves it at `GET /api/decisions/{id}/receipt`, and publishes the public key at `GET /api/receipts/public-key`.
+
+Verify a receipt or a full audit log from the command line:
+
+```bash
+python -m airlock.verify runs/audit.jsonl --public-key runs/keys/ed25519.json
+```
+
+Each decision prints one `OK` or `FAIL` line, and the command exits non-zero on a tampered verdict, a broken signature, a wrong public key, or a reordered or deleted audit line.
 
 ## Quickstart
 

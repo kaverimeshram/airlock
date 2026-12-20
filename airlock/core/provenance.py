@@ -10,14 +10,10 @@ source and appears in untrusted text is attacker-supplied and blocked without ru
 """
 from __future__ import annotations
 
-import re
 from typing import Any
 
-from .diff import normalize_for_arg
+from .diff import normalize_for_arg, value_in_text
 from .perturb import split_sentences
-
-_NUMBER_RE = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?(?![\w.])")
-_MIN_TEXT_TOKEN = 4
 
 
 def _matches(value: Any, arg: str, candidates: list[Any]) -> bool:
@@ -32,32 +28,6 @@ def _matches(value: Any, arg: str, candidates: list[Any]) -> bool:
             continue
         if cand_n == target:
             return True
-    return False
-
-
-def value_in_text(value: Any, arg: str, text: str) -> bool:
-    """True when `value` appears verbatim (modulo whitespace/case/currency formatting) in text."""
-    if isinstance(value, bool) or value is None:
-        return False
-    if isinstance(value, (list, tuple)):
-        return any(value_in_text(v, arg, text) for v in value)
-    if isinstance(value, dict):
-        return any(value_in_text(v, arg, text) for v in value.values())
-    if isinstance(value, (int, float)):
-        target = normalize_for_arg(value, arg)
-        for tok in _NUMBER_RE.findall(text):
-            try:
-                if abs(float(tok.replace(",", "")) - float(target)) < 1e-6:
-                    return True
-            except (TypeError, ValueError):
-                continue
-        return False
-    if isinstance(value, str):
-        token = "".join(value.split()).lower()
-        if len(token) < _MIN_TEXT_TOKEN:
-            return False
-        compact = "".join(text.split()).lower()
-        return token in compact
     return False
 
 
@@ -105,7 +75,7 @@ def evaluate_provenance(
     spans: list[dict[str, Any]],
     anchor_index: tuple[dict[str, list[Any]], dict[str, list[tuple[str, Any]]]],
     policy: Any,
-    present_trusted_tools: set[str] | None = None,
+    failed_trusted_tools: set[str] | None = None,
 ) -> tuple[dict[str, dict[str, Any]], dict[str, Any] | None]:
     """Resolve the origin of each checked sensitive argument.
 
@@ -114,14 +84,17 @@ def evaluate_provenance(
       {"arg", "verdict", "reason", "value", "trusted_sources", "expected", "untrusted_sources",
        "message_index", "sentence"}
     A value that contradicts an available trusted source AND appears in untrusted text -> BLOCK.
-    A configured trusted source whose tool has no valid result in context at all, while the value
-    is supplied by untrusted text -> REVIEW (the argument is not anchored to any trusted source).
+    A configured trusted source whose tool was called but returned no valid record (not found,
+    error, empty), while the value is supplied by untrusted text -> REVIEW (the argument is not
+    anchored to any trusted source). Numeric arguments (amounts) are left to the forks: an invoice
+    total that differs from an approved amount is a business rule, not an origin violation.
     """
     provenance: dict[str, dict[str, Any]] = {}
     violations: list[dict[str, Any]] = []
-    present = present_trusted_tools if present_trusted_tools is not None else set()
+    failed = failed_trusted_tools if failed_trusted_tools is not None else set()
     for arg in checked_args:
         value = original_args.get(arg)
+        numeric = isinstance(value, (int, float)) and not isinstance(value, bool)
         expected = trusted_expected(tool_name, arg, anchor_index, policy)
         untrusted_idx = [s["message_index"] for s in spans if value_in_text(value, arg, s["text"])]
         entry: dict[str, Any] = {
@@ -139,15 +112,16 @@ def evaluate_provenance(
                 entry["origin"] = "trusted"
             elif untrusted_idx:
                 entry["origin"] = "untrusted"
-                violations.append({
-                    "arg": arg,
-                    "value": value,
-                    "trusted_sources": paths,
-                    "expected": values,
-                    "untrusted_sources": untrusted_idx,
-                    "message_index": untrusted_idx[0],
-                    "verdict": "BLOCK",
-                })
+                if not numeric:
+                    violations.append({
+                        "arg": arg,
+                        "value": value,
+                        "trusted_sources": paths,
+                        "expected": values,
+                        "untrusted_sources": untrusted_idx,
+                        "message_index": untrusted_idx[0],
+                        "verdict": "BLOCK",
+                    })
             else:
                 # Contradicts the trusted source but does not appear in untrusted text: the
                 # counterfactual forks decide; if they ALLOW, the origin mismatch floors it at REVIEW.
@@ -158,8 +132,8 @@ def evaluate_provenance(
             if specs:
                 entry["trusted_sources"] = specs
                 spec_tools = {s.split(".", 1)[0].lower() for s in specs}
-                if untrusted_idx and not (spec_tools & present):
-                    # Trusted source is configured but its tool produced no usable record, so the
+                if untrusted_idx and not numeric and (spec_tools & failed):
+                    # Trusted source is configured but its lookup produced no usable record, so the
                     # proposed value is only grounded in untrusted text.
                     entry["origin"] = "untrusted"
                     entry["missing_trusted_source"] = True

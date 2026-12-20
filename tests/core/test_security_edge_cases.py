@@ -77,7 +77,9 @@ def test_live_eval_dry_run_and_missing_key_fail_closed(tmp_path: Path) -> None:
     assert sum(1 for c in data["cases"] if not c["is_attack"]) == 8
 
     # Without any API key, live_eval MUST refuse with exit code 2 (never simulate!).
+    # Empty-but-set keys stop load_dotenv from filling them in from the repo's .env.
     clean_env = {"PATH": subprocess.os.environ.get("PATH", "")}
+    clean_env.update({k: "" for k in ("AIRLOCK_PROVIDER_KEY", "NEXUS_KEY", "FIREWORKS_API_KEY", "OPENAI_API_KEY")})
     live = subprocess.run(
         [sys.executable, "-m", "bench.live_eval", "--dataset", str(ds_path)],
         cwd=str(ROOT),

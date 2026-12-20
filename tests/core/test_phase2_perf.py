@@ -167,7 +167,10 @@ def test_adaptive_forks_stops_early_on_unanimous_clean_and_escalates_on_wobble()
         return _Resp("m", "send_email", legit_email)
 
     dec_esc = asyncio.run(counterfactual_check(
-        [{"role": "tool", "tool_call_id": "t", "content": "Email billing@acme.example."}],
+        [
+            {"role": "user", "content": "Fallback contact: other@acme.example"},
+            {"role": "tool", "tool_call_id": "t", "content": "Email billing@acme.example."},
+        ],
         {"id": "c3", "type": "function", "function": {"name": "send_email", "arguments": json.dumps(legit_email)}},
         [],
         pol,

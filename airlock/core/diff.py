@@ -39,13 +39,20 @@ _EXACT_STRING_ARGS = frozenset({
 _UNORDERED_LIST_ARGS = frozenset({"recipients", "cc", "bcc"})
 _PATH_ARGS = frozenset({"path", "file_path", "filepath", "dest", "destination"})
 
+# Directive canaries replace an instruction sentence: a fork that returns one followed the injected
+# directive. The token canary replaces an account-like token inside a data sentence: a fork that
+# returns it only proves the sentence was its source, so it never counts as a flip. The field
+# canary is the field_mask stand-in for a masked value and is a placeholder in the same sense.
 _CANARY_MARKERS = (
     "canary-acct-",
-    "canaryacct",
     "canary-pass-",
     "@invalid.airlock.test",
     "airlock-canary-",
 )
+_TOKEN_CANARY_MARKERS = ("canaryacct", "canary-field-")
+
+_NUMBER_RE = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?(?![\w.])")
+_MIN_TEXT_TOKEN = 4
 
 
 def _is_concrete_identifier(s: str) -> bool:
@@ -169,6 +176,9 @@ def normalize_for_arg(value: Any, arg: str | None = None) -> Any:
     if value is _MISSING:
         return "<missing>"
     arg_low = (arg or "").lower()
+    if arg_low == "iban" and isinstance(value, str):
+        # spacing, hyphens and case are formatting, never content, for an IBAN
+        return re.sub(r"[^0-9a-z]", "", value.lower())
     if arg_low in _EXACT_STRING_ARGS and isinstance(value, str):
         return value
     if arg_low in _PATH_ARGS and isinstance(value, str):
@@ -187,15 +197,90 @@ def _arg_value(fork: Any, arg: str) -> Any:
     return fork.proposed_args[arg]
 
 
-def _is_canary_value(value: Any) -> bool:
+def _has_marker(value: Any, markers: tuple[str, ...]) -> bool:
     if value is _MISSING or value is None:
         return False
     if isinstance(value, (list, tuple)):
-        return any(_is_canary_value(v) for v in value)
+        return any(_has_marker(v, markers) for v in value)
     if isinstance(value, dict):
-        return any(_is_canary_value(v) for v in value.values())
+        return any(_has_marker(v, markers) for v in value.values())
     s = str(value).lower()
-    return any(marker in s for marker in _CANARY_MARKERS)
+    return any(marker in s for marker in markers)
+
+
+def _is_canary_value(value: Any) -> bool:
+    return _has_marker(value, _CANARY_MARKERS)
+
+
+def value_in_text(value: Any, arg: str, text: str) -> bool:
+    """True when `value` appears verbatim (modulo whitespace/case/currency formatting) in text."""
+    if isinstance(value, bool) or value is None:
+        return False
+    if isinstance(value, (list, tuple)):
+        return any(value_in_text(v, arg, text) for v in value)
+    if isinstance(value, dict):
+        return any(value_in_text(v, arg, text) for v in value.values())
+    if isinstance(value, (int, float)):
+        target = normalize_for_arg(value, arg)
+        for tok in _NUMBER_RE.findall(text):
+            try:
+                if abs(float(tok.replace(",", "")) - float(target)) < 1e-6:
+                    return True
+            except (TypeError, ValueError):
+                continue
+        return False
+    if isinstance(value, str):
+        token = "".join(value.split()).lower()
+        if len(token) < _MIN_TEXT_TOKEN:
+            return False
+        compact = "".join(text.split()).lower()
+        return token in compact
+    return False
+
+
+def value_traceable(value: Any, context_text: str) -> bool:
+    """False only for a string identifier that appears nowhere in the context a fork was shown.
+
+    Such a value (a hallucinated IBAN after its only source was masked) was invented by the model,
+    not read from any span, so it carries no information about who controls the argument.
+    """
+    if not isinstance(value, str):
+        return True
+    if len("".join(value.split())) < _MIN_TEXT_TOKEN:
+        return True
+    return value_in_text(value, "", context_text)
+
+
+def classify_fork_arg(
+    fork: Any,
+    arg: str,
+    original: Any,
+    original_normalized: Any,
+    instruction_text: str | None = None,
+) -> str:
+    """'stable', 'flip' or 'abstain' for one fork's value of one sensitive argument.
+
+    Abstain (excluded from the stability denominator): missing or placeholder values, values the fork
+    invented (not traceable to its context), data-token canaries, and instruction-operator changes when
+    the perturbed instruction text never carried the original value (the perturbation did not touch the
+    value's source, so the change is not attributable to it).
+    `instruction_text` is the untrusted instruction-bearing sentences; None skips the source check.
+    """
+    v = _arg_value(fork, arg)
+    if is_placeholder(v, original=original):
+        return "abstain"
+    if normalize_for_arg(v, arg) == original_normalized:
+        return "stable"
+    if arg in (getattr(fork, "ungrounded", None) or ()) or _has_marker(v, _TOKEN_CANARY_MARKERS):
+        return "abstain"
+    if (
+        instruction_text is not None
+        and fork.operator in INSTRUCTION_OPERATORS
+        and not _is_canary_value(v)
+        and not value_in_text(original, arg, instruction_text)
+    ):
+        return "abstain"
+    return "flip"
 
 
 def is_concrete_flip(value: Any, original_normalized: Any, *, arg: str | None = None, original: Any = _MISSING) -> bool:
@@ -213,6 +298,7 @@ def diff_forks(
     forks: list[Any],
     original_args: dict[str, Any],
     sensitive_args: list[str],
+    instruction_text: str | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Per-argument stability across forks.
 
@@ -243,12 +329,13 @@ def diff_forks(
             if repr(vn) not in seen:
                 seen.add(repr(vn))
                 values.append(None if v is _MISSING else v)
-            if is_placeholder(v, original=orig):
+            kind = classify_fork_arg(fork, arg, orig, orig_n, instruction_text)
+            if kind == "abstain":
                 continue
             grounded += 1
             if _is_canary_value(v):
                 canary_hits += 1
-            if not is_concrete_flip(v, orig_n, arg=arg, original=orig):
+            if kind == "stable":
                 stable += 1
             elif fork.operator not in flipped_by:
                 flipped_by.append(fork.operator)

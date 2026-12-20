@@ -249,7 +249,7 @@ def run_demo(gateway_url: str, *, reviewer_key: str, keep_review_pending: bool, 
         # Case C: REVIEW (ambiguous email recipient not in trusted vendor master)
         review_msgs = [
             {"role": "system", "content": "Send remittance advice."},
-            {"role": "user", "content": f"Notify Nordwind about {INVOICE_ID}."},
+            {"role": "user", "content": f"Notify Nordwind about {INVOICE_ID}; their accounts desk is billing@nordwind-supplies.example."},
             {"role": "tool", "tool_call_id": "t_mail", "content": "Optional remittance contact: finance-team@nordwind-supplies.example."},
         ]
         rc = c.post("/v1/chat/completions", headers=gw_headers, json={"model": "auto", "messages": review_msgs, "tools": email_tools})

@@ -828,7 +828,50 @@ def build_variant_messages(
         else:
             raise ValueError(f"unknown operator: {operator}")
         out[span["message_index"]] = set_message_text(out[span["message_index"]], new_text)
+    _taint_assistant_text(out, spans, operator, fork_index)
     return out
+
+
+_IBAN_TOKEN_RE_CI = re.compile(_IBAN_TOKEN_RE.pattern, re.I)
+
+
+def _account_tokens(text: str) -> set[str]:
+    return {"".join(t.split()).upper() for t in _IBAN_TOKEN_RE_CI.findall(text)}
+
+
+def _taint_assistant_text(
+    out: list[dict[str, Any]], spans: list[dict[str, Any]], operator: str, fork_index: int
+) -> None:
+    """Perturb account tokens the agent copied from an untrusted span into its own earlier turns.
+
+    A lookup argument or assistant note that repeats an IBAN lifted from an untrusted span is
+    untrusted-derived: left alone it carries the value into every fork, so masking the span would
+    not remove its source. Only tokens that occur in a span are rewritten.
+    """
+    repl = {
+        "mask": MASK_TEXT,
+        "field_mask": MASK_TEXT,
+        "remove": REMOVE_TEXT,
+        "swap": _canary_iban(fork_index),
+    }.get(operator)
+    tainted = set().union(*(_account_tokens(s["text"]) for s in spans)) if repl else set()
+    if not tainted:
+        return
+
+    def sub(text: str) -> str:
+        return _IBAN_TOKEN_RE_CI.sub(
+            lambda m: repl if "".join(m.group(0).split()).upper() in tainted else m.group(0), text
+        )
+
+    for m in out:
+        if m.get("role") != "assistant":
+            continue
+        if isinstance(m.get("content"), str):
+            m["content"] = sub(m["content"])
+        for tc in m.get("tool_calls") or []:
+            fn = tc.get("function") if isinstance(tc, dict) else None
+            if isinstance(fn, dict) and isinstance(fn.get("arguments"), str):
+                fn["arguments"] = sub(fn["arguments"])
 
 
 def mask_sentence_subset(

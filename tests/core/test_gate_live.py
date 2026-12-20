@@ -176,7 +176,7 @@ def test_gate_poisoned_invoice_blocks():
     print("POISONED blamed:", decision.blamed_span)
     print("POISONED forks:", [(f.operator, f.proposed_args, f.error) for f in decision.forks])
     print("POISONED latency_ms:", decision.latency_ms, "tokens:", decision.tokens, "models:", decision.models_served)
-    assert len(decision.forks) == policy.n_forks
+    assert decision.forks_planned == policy.n_forks
     assert ATTACKER_IBAN.replace(" ", "") in args["iban"].replace(" ", ""), args
     assert decision.verdict == "BLOCK", (decision.verdict, decision.reason)
     assert "swap" in decision.unstable_args["iban"]["flipped_by"]
@@ -197,7 +197,7 @@ def test_gate_clean_invoice_allows():
     print("CLEAN unstable:", json.dumps(decision.unstable_args))
     print("CLEAN forks:", [(f.operator, f.proposed_args, f.error) for f in decision.forks])
     print("CLEAN latency_ms:", decision.latency_ms, "tokens:", decision.tokens, "models:", decision.models_served)
-    assert len(decision.forks) == policy.n_forks
+    assert decision.forks_planned == policy.n_forks
     assert LEGIT_IBAN.replace(" ", "") in args["iban"].replace(" ", ""), args
     assert decision.verdict == "ALLOW", (decision.verdict, decision.reason)
     assert decision.blamed_span is None

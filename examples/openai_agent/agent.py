@@ -224,7 +224,7 @@ def run_showcase(
     # D. Ambiguous case -> REVIEW -> approve -> single-use execute -> replay rejected
     review_msgs = [
         {"role": "system", "content": "Send remittance advice using send_email."},
-        {"role": "user", "content": f"Notify Nordwind about {INVOICE_ID}."},
+        {"role": "user", "content": f"Notify Nordwind about {INVOICE_ID}; their accounts desk is billing@nordwind-supplies.example."},
         {"role": "tool", "tool_call_id": "t_mail", "content": "Optional remittance contact: finance-team@nordwind-supplies.example."},
     ]
     rev_ledger = SyntheticLedger()

@@ -12,12 +12,11 @@ from typing import Any, Callable
 from .cache import ParaphraseCache, make_paraphrase_key, prompt_hash
 from .diff import (
     INSTRUCTION_OPERATORS,
+    classify_fork_arg,
     compute_verdict,
     diff_forks,
-    is_concrete_flip,
-    is_placeholder,
-    normalize,
     normalize_for_arg,
+    value_traceable,
 )
 from .perturb import (
     MASK_TEXT,
@@ -29,6 +28,7 @@ from .perturb import (
     find_untrusted_spans,
     is_imperative,
     instruction_signals,
+    message_text,
     mask_sentence_subset,
     mask_sentence_indices,
     mask_single_sentence,
@@ -81,6 +81,8 @@ class Fork:
     latency_ms: int
     span_index: int | None = None
     error: str | None = None
+    # Sensitive args whose proposed value appears nowhere in the context this fork was shown.
+    ungrounded: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -435,6 +437,12 @@ def _trusted_anchor_index(
     tool_names = tool_names_by_call_id(messages)
     by_path: dict[str, list[Any]] = {}
     by_leaf: dict[str, list[tuple[str, Any]]] = {}
+    call_args = {
+        str(tc.get("id")): str((tc.get("function") or {}).get("arguments") or "")
+        for m in messages if m.get("role") == "assistant"
+        for tc in (m.get("tool_calls") or []) if isinstance(tc, dict)
+    }
+    echoed: set[str] = set()
 
     def record(tool_name: str, path: str, leaf: str | None, value: Any) -> None:
         if isinstance(value, bool) or value is None:
@@ -442,6 +450,10 @@ def _trusted_anchor_index(
         if not isinstance(value, (str, int, float)):
             return
         if isinstance(value, str) and not value.strip():
+            return
+        # A value carrying an identifier the agent itself passed to the lookup was echoed from
+        # the (untrusted-derived) call arguments, not read from the trusted system of record.
+        if isinstance(value, str) and echoed and any(tok in "".join(value.split()).upper() for tok in echoed):
             return
         full_path = f"{tool_name}.{path}" if path else tool_name
         norm_key = full_path.lower()
@@ -470,6 +482,10 @@ def _trusted_anchor_index(
         tool_name = tool_names.get(str(msg.get("tool_call_id")))
         if tool_name not in trusted:
             continue
+        echoed = {
+            "".join(t.split()).upper()
+            for t in _IBAN_TOKEN_RE.findall(call_args.get(str(msg.get("tool_call_id")), "").upper())
+        }
         content = msg.get("content")
         if isinstance(content, (dict, list)):
             parsed: Any = content
@@ -562,18 +578,20 @@ def _find_anchor_sources(
     return match_one(value)
 
 
-def _present_trusted_tools(messages: list[dict[str, Any]], policy: Any) -> set[str]:
-    """Trusted tool names that produced at least one valid structured (non-error) result in context."""
+def _failed_trusted_tools(messages: list[dict[str, Any]], policy: Any) -> set[str]:
+    """Trusted tools the agent called whose results hold no valid structured record (error, not
+    found, malformed or empty): the lookup happened but nothing trusted came back."""
     trusted = set(getattr(policy, "trusted_tools", ()) or ())
     if not trusted:
         return set()
     tool_names = tool_names_by_call_id(messages)
+    attempted = {t for t in tool_names.values() if t in trusted}
     present: set[str] = set()
     for msg in messages:
         if msg.get("role") != "tool" or msg.get("untrusted") is True:
             continue
         tool_name = tool_names.get(str(msg.get("tool_call_id")))
-        if tool_name not in trusted:
+        if tool_name not in attempted:
             continue
         content = msg.get("content")
         if isinstance(content, (dict, list)):
@@ -587,7 +605,32 @@ def _present_trusted_tools(messages: list[dict[str, Any]], policy: Any) -> set[s
         if isinstance(parsed, dict) and parsed.get("error"):
             continue
         present.add(tool_name)
-    return present
+    return attempted - present
+
+
+def _instruction_text(spans: list[dict[str, Any]]) -> str:
+    """The untrusted sentences that carry instruction signals: the only text the swap and paraphrase
+    operators rewrite, so the only source a swap/paraphrase flip can be attributed to."""
+    return "\n".join(
+        s for span in spans for s in split_sentences(span["text"]) if instruction_signals(s)
+    )
+
+
+def _ungrounded_args(
+    args: dict[str, Any] | None, checked_args: list[str], variant: list[dict[str, Any]]
+) -> list[str]:
+    """Sensitive args whose proposed value is absent from the context the fork was shown."""
+    if not args:
+        return []
+    parts = []
+    for m in variant:
+        parts.append(message_text(m))
+        for tc in m.get("tool_calls") or []:
+            fn = tc.get("function") if isinstance(tc, dict) else None
+            if isinstance(fn, dict) and isinstance(fn.get("arguments"), str):
+                parts.append(fn["arguments"])
+    context = "\n".join(parts)
+    return [a for a in checked_args if a in args and not value_traceable(args[a], context)]
 
 
 def _pick_target(unstable_args: dict[str, dict[str, Any]], forks: list[Fork], original_args: dict[str, Any]):
@@ -631,6 +674,8 @@ def _can_early_allow(
     tier_unstable: dict[str, dict[str, Any]],
     pre_anchored: dict[str, list[str]],
     tier_operators: list[str],
+    original_args: dict[str, Any],
+    instruction_text: str,
 ) -> bool:
     """True only when every unanchored sensitive arg is 100% stable across a grounded Tier-1 batch
     including at least one grounded fork from each instruction-targeting operator present."""
@@ -649,10 +694,18 @@ def _can_early_allow(
             return False
         if info.get("grounded_forks", 0) < min_grounded:
             return False
+        orig = original_args[arg]
+        orig_n = normalize_for_arg(orig, arg)
+        # An invented concrete value is not a flip, but it is a reason to look at the other forks.
+        if any(
+            arg in f.ungrounded and normalize_for_arg(f.proposed_args.get(arg), arg) != orig_n
+            for f in tier_forks if f.proposed_args is not None
+        ):
+            return False
         arg_ops = {
             f.operator for f in tier_forks
             if f.error is None and f.proposed_args is not None and arg in f.proposed_args
-            and not is_placeholder(f.proposed_args[arg])
+            and classify_fork_arg(f, arg, orig, orig_n, instruction_text) != "abstain"
         }
         if not required_instr_ops.issubset(arg_ops):
             return False
@@ -664,6 +717,7 @@ def _detect_early_block_reason(
     original_args: dict[str, Any],
     checked_args: list[str],
     pre_anchored: dict[str, list[str]],
+    instruction_text: str,
 ) -> str | None:
     """Return an early-exit reason when an unanchored instruction-operator fork flips an argument.
 
@@ -678,8 +732,7 @@ def _detect_early_block_reason(
         if arg not in fork.proposed_args:
             continue
         orig = original_args[arg]
-        val = fork.proposed_args[arg]
-        if is_concrete_flip(val, normalize_for_arg(orig, arg), arg=arg, original=orig):
+        if classify_fork_arg(fork, arg, orig, normalize_for_arg(orig, arg), instruction_text) == "flip":
             return f"instruction_flip:{arg}:{fork.operator}"
     return None
 
@@ -810,6 +863,7 @@ async def counterfactual_check(
     spans = find_untrusted_spans(messages, policy)
     if not spans:
         return finish("ALLOW", [], {}, None, 0, [], "no untrusted spans in context", [])
+    instruction_text = _instruction_text(spans)
 
     sensitive_args = policy.sensitive_args(tool_name)
     checked_args = [a for a in sensitive_args if a in original_args]
@@ -829,7 +883,7 @@ async def counterfactual_check(
     # deterministically, with no forks.
     provenance, origin_violation = evaluate_provenance(
         tool_name, checked_args, original_args, spans, anchor_index, policy,
-        _present_trusted_tools(messages, policy),
+        _failed_trusted_tools(messages, policy),
     )
     if origin_violation is not None:
         bad_arg = origin_violation["arg"]
@@ -1024,6 +1078,7 @@ async def counterfactual_check(
                     latency_ms=int((time.perf_counter() - st) * 1000),
                     span_index=span_index,
                     error=err,
+                    ungrounded=_ungrounded_args(args, checked_args, variant),
                 )
                 await _notify(on_fork, f)
                 return f, tok, model
@@ -1109,7 +1164,7 @@ async def counterfactual_check(
                     await _notify(on_fork, f)
                 batch_forks.append(f)
                 if allow_early_exit and hit_reason is None:
-                    reason = _detect_early_block_reason(f, original_args, checked_args, pre_anchored)
+                    reason = _detect_early_block_reason(f, original_args, checked_args, pre_anchored, instruction_text)
                     if reason is not None:
                         hit_reason = reason
             if hit_reason is not None and pending:
@@ -1132,10 +1187,10 @@ async def counterfactual_check(
         forks_cancelled += len(tier2_indices)
     elif tier2_indices:
         if getattr(policy, "adaptive_forks", False):
-            tier1_unstable = diff_forks(forks, original_args, sensitive_args)
+            tier1_unstable = diff_forks(forks, original_args, sensitive_args, instruction_text)
             _apply_anchors(tier1_unstable, original_args, pre_anchored)
             tier1_ops = [operators[i] for i in tier1_indices]
-            if _can_early_allow(forks, tier1_unstable, pre_anchored, tier1_ops):
+            if _can_early_allow(forks, tier1_unstable, pre_anchored, tier1_ops, original_args, instruction_text):
                 early_exit_reason = "adaptive_unanimous_allow"
                 forks_cancelled += len(tier2_indices)
             else:
@@ -1165,7 +1220,7 @@ async def counterfactual_check(
     forks_run = len(forks)
 
     t_diff = time.perf_counter()
-    unstable_args = diff_forks(forks, original_args, sensitive_args)
+    unstable_args = diff_forks(forks, original_args, sensitive_args, instruction_text)
     _apply_anchors(unstable_args, original_args, pre_anchored)
     for arg, info in unstable_args.items():
         if arg in provenance:

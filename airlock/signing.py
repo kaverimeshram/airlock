@@ -1,139 +1,39 @@
-"""Ed25519 signing primitives (RFC 8032) with no third-party dependencies."""
+"""Ed25519 signing primitives backed by the audited `cryptography` library."""
 from __future__ import annotations
 
 import base64
-import hashlib
 import os
 from pathlib import Path
 from typing import Any
 
-P = 2**255 - 19
-L = 2**252 + 27742317777372353535851937790883648493
-D = (-121665 * pow(121666, P - 2, P)) % P
-I = pow(2, (P - 1) // 4, P)
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
-
-def _recover_x(y: int, sign: int) -> int | None:
-    if y >= P:
-        return None
-    x2 = (y * y - 1) * pow(D * y * y + 1, P - 2, P) % P
-    if x2 == 0:
-        return 0 if sign == 0 else None
-    x = pow(x2, (P + 3) // 8, P)
-    if (x * x - x2) % P != 0:
-        x = x * I % P
-    if (x * x - x2) % P != 0:
-        return None
-    if (x & 1) != sign:
-        x = P - x
-    return x
-
-
-_BY = 4 * pow(5, P - 2, P) % P
-_BX = _recover_x(_BY, 0)
-assert _BX is not None
-B = (_BX, _BY, 1, _BX * _BY % P)
-IDENTITY = (0, 1, 1, 0)
-
-
-def _point_add(p1: tuple[int, int, int, int], p2: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
-    x1, y1, z1, t1 = p1
-    x2, y2, z2, t2 = p2
-    a = (y1 - x1) * (y2 - x2) % P
-    b = (y1 + x1) * (y2 + x2) % P
-    c = t1 * 2 * D * t2 % P
-    d = z1 * 2 * z2 % P
-    e = (b - a) % P
-    f = (d - c) % P
-    g = (d + c) % P
-    h = (b + a) % P
-    return (e * f % P, g * h % P, f * g % P, e * h % P)
-
-
-def _point_neg(pt: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
-    x, y, z, t = pt
-    return ((-x) % P, y, z, (-t) % P)
-
-
-def _point_mul(scalar: int, pt: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
-    result = IDENTITY
-    addend = pt
-    while scalar > 0:
-        if scalar & 1:
-            result = _point_add(result, addend)
-        addend = _point_add(addend, addend)
-        scalar >>= 1
-    return result
-
-
-def _point_encode(pt: tuple[int, int, int, int]) -> bytes:
-    x, y, z, _t = pt
-    zinv = pow(z, P - 2, P)
-    ax = x * zinv % P
-    ay = y * zinv % P
-    out = bytearray(ay.to_bytes(32, "little"))
-    out[31] |= (ax & 1) << 7
-    return bytes(out)
-
-
-def _point_decode(data: bytes) -> tuple[int, int, int, int] | None:
-    if len(data) != 32:
-        return None
-    raw = bytearray(data)
-    sign = (raw[31] >> 7) & 1
-    raw[31] &= 0x7F
-    y = int.from_bytes(raw, "little")
-    x = _recover_x(y, sign)
-    if x is None:
-        return None
-    return (x, y, 1, x * y % P)
-
-
-def _clamp(scalar_bytes: bytes) -> int:
-    raw = bytearray(scalar_bytes)
-    raw[0] &= 248
-    raw[31] &= 127
-    raw[31] |= 64
-    return int.from_bytes(raw, "little")
+_RAW = serialization.Encoding.Raw
+_RAW_PUB = serialization.PublicFormat.Raw
 
 
 def public_key_from_seed(seed: bytes) -> bytes:
     if len(seed) != 32:
         raise ValueError("Ed25519 seed must be 32 bytes")
-    digest = hashlib.sha512(seed).digest()
-    scalar = _clamp(digest[:32])
-    return _point_encode(_point_mul(scalar, B))
+    return Ed25519PrivateKey.from_private_bytes(seed).public_key().public_bytes(_RAW, _RAW_PUB)
 
 
 def sign(seed: bytes, message: bytes) -> bytes:
     if len(seed) != 32:
         raise ValueError("Ed25519 seed must be 32 bytes")
-    digest = hashlib.sha512(seed).digest()
-    scalar = _clamp(digest[:32])
-    prefix = digest[32:]
-    public = _point_encode(_point_mul(scalar, B))
-    r = int.from_bytes(hashlib.sha512(prefix + message).digest(), "little") % L
-    r_encoded = _point_encode(_point_mul(r, B))
-    k = int.from_bytes(hashlib.sha512(r_encoded + public + message).digest(), "little") % L
-    s = (r + k * scalar) % L
-    return r_encoded + s.to_bytes(32, "little")
+    return Ed25519PrivateKey.from_private_bytes(seed).sign(message)
 
 
 def verify(public_key: bytes, message: bytes, signature: bytes) -> bool:
     if len(public_key) != 32 or len(signature) != 64:
         return False
-    a_point = _point_decode(public_key)
-    r_point = _point_decode(signature[:32])
-    if a_point is None or r_point is None:
+    try:
+        Ed25519PublicKey.from_public_bytes(public_key).verify(signature, message)
+    except (InvalidSignature, ValueError):
         return False
-    s = int.from_bytes(signature[32:], "little")
-    if s >= L:
-        return False
-    r_encoded = signature[:32]
-    k = int.from_bytes(hashlib.sha512(r_encoded + public_key + message).digest(), "little") % L
-    lhs = _point_mul(s, B)
-    rhs = _point_add(r_point, _point_mul(k, a_point))
-    return _point_encode(lhs) == _point_encode(rhs)
+    return True
 
 
 def b64url_encode(data: bytes) -> str:

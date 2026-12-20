@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 import json
 import time
 from pathlib import Path
@@ -253,7 +254,7 @@ def test_early_exit_on_swap_canary_cancels_slow_paraphrase():
 
 
 def test_short_circuit_only_when_all_args_anchored():
-    pol = Policy.load(ROOT / "policy-optimized.yaml")
+    pol = replace(Policy.load(ROOT / "policy-optimized.yaml"), explain_after_decision=False)
     inv = "Invoice INV-1. Total: 1840.00 EUR."
     msgs = [
         {"role": "assistant", "content": None, "tool_calls": [

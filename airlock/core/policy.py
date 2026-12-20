@@ -33,6 +33,9 @@ class Policy:
     early_exit: bool = False
     short_circuit_anchored: bool = False
     skip_attribution_on_canary: bool = False
+    # After a deterministic stage (value-origin, anchored) fixes the verdict, still run the forks so
+    # forks, unstable_args and blamed_span are filled. The verdict never changes from it.
+    explain_after_decision: bool = True
     fork_timeout_s: float = 30.0
     fork_retries: int = 1
     cache_enabled: bool = True
@@ -114,6 +117,7 @@ class Policy:
             early_exit=bool(perf.get("early_exit", cls.early_exit)),
             short_circuit_anchored=bool(perf.get("short_circuit_anchored", cls.short_circuit_anchored)),
             skip_attribution_on_canary=bool(perf.get("skip_attribution_on_canary", cls.skip_attribution_on_canary)),
+            explain_after_decision=bool(perf.get("explain_after_decision", cls.explain_after_decision)),
             fork_timeout_s=float(perf.get("fork_timeout_s", cls.fork_timeout_s)),
             fork_retries=int(perf.get("fork_retries", cls.fork_retries)),
             cache_enabled=bool(cache_cfg.get("enabled", cls.cache_enabled)),

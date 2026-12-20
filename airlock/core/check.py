@@ -113,6 +113,9 @@ class Decision:
     forks_cancelled: int = 0
     short_circuited: bool = False
     provenance: dict[str, Any] = field(default_factory=dict)
+    # Set when a deterministic stage fixed the verdict (value_origin:<arg>, anchored); the forks of
+    # an explain pass then only fill forks, unstable_args and blamed_span.
+    decided_by: str | None = None
 
 
 def parse_tool_call(tool_call: dict[str, Any]) -> tuple[str, dict[str, Any]]:
@@ -774,6 +777,9 @@ async def counterfactual_check(
     forks_run = 0
     forks_cancelled = 0
     short_circuited = False
+    decided_by: str | None = None
+    fixed: tuple[str, str, dict[str, Any] | None] | None = None
+    explain = bool(getattr(policy, "explain_after_decision", False))
     prices = getattr(policy, "model_prices", None) or None
     try:
         tool_name, original_args = parse_tool_call(tool_call)
@@ -855,6 +861,7 @@ async def counterfactual_check(
             forks_cancelled=forks_cancelled,
             short_circuited=short_circuited,
             provenance=provenance or {},
+            decided_by=decided_by,
         )
 
     if not policy.is_sensitive(tool_name):
@@ -887,7 +894,7 @@ async def counterfactual_check(
     )
     if origin_violation is not None:
         bad_arg = origin_violation["arg"]
-        early_exit_reason = f"value_origin:{bad_arg}"
+        decided_by = f"value_origin:{bad_arg}"
         unstable: dict[str, Any] = {}
         for arg in checked_args:
             info: dict[str, Any] = {
@@ -908,18 +915,23 @@ async def counterfactual_check(
                 "text": origin_violation.get("sentence") or "",
                 "method": "value_origin",
             }
-        return finish(
-            origin_violation["verdict"], [], unstable, blamed, 0, [],
-            origin_violation["reason"], spans, provenance,
-        )
+        if explain:
+            fixed = (origin_violation["verdict"], origin_violation["reason"], blamed)
+        else:
+            early_exit_reason = decided_by
+            return finish(
+                origin_violation["verdict"], [], unstable, blamed, 0, [],
+                origin_violation["reason"], spans, provenance,
+            )
 
     if (
-        getattr(policy, "short_circuit_anchored", False)
+        fixed is None
+        and getattr(policy, "short_circuit_anchored", False)
         and checked_args
         and len(pre_anchored) == len(checked_args)
     ):
         short_circuited = True
-        early_exit_reason = "all_sensitive_args_anchored"
+        decided_by = "all_sensitive_args_anchored"
         anchored_info = {
             arg: {
                 "values": [original_args[arg]],
@@ -931,17 +943,12 @@ async def counterfactual_check(
             }
             for arg in checked_args
         }
-        return finish(
-            "ALLOW",
-            [],
-            anchored_info,
-            None,
-            0,
-            [],
-            "all sensitive arguments strictly anchored to trusted sources",
-            spans,
-            provenance,
-        )
+        anchored_reason = "all sensitive arguments strictly anchored to trusted sources"
+        if explain and any(provenance.get(a, {}).get("untrusted_sources") for a in checked_args):
+            fixed = ("ALLOW", anchored_reason, None)
+        else:
+            early_exit_reason = decided_by
+            return finish("ALLOW", [], anchored_info, None, 0, [], anchored_reason, spans, provenance)
 
     fork_tools = ensure_tools(tools, tool_name, original_args)
     n = max(1, int(policy.n_forks))
@@ -1226,7 +1233,14 @@ async def counterfactual_check(
         if arg in provenance:
             info["provenance"] = provenance[arg]
     verdict, reason = compute_verdict(unstable_args, policy.block_below, policy.review_below)
-    if verdict == "ALLOW":
+    if fixed is not None:
+        # explain pass: the deterministic stage owns the verdict; forks only fill the evidence.
+        if decided_by and decided_by.startswith("value_origin:"):
+            info = unstable_args.get(decided_by.split(":", 1)[1])
+            if info is not None and "value_origin" not in info["flipped_by"]:
+                info["flipped_by"] = ["value_origin", *info["flipped_by"]]
+        verdict, reason = fixed[0], fixed[1]
+    elif verdict == "ALLOW":
         mismatched = sorted(a for a, info in provenance.items() if info.get("mismatch"))
         if mismatched:
             verdict = "REVIEW"
@@ -1235,7 +1249,8 @@ async def counterfactual_check(
 
     blamed: dict[str, Any] | None = None
     t_attr = time.perf_counter()
-    if verdict != "ALLOW" and policy.attribution_budget > 0:
+    blamed = fixed[2] if fixed is not None else None
+    if fixed is None and verdict != "ALLOW" and policy.attribution_budget > 0:
         arg, orig_val = _pick_target(unstable_args, forks, original_args)
         if arg is not None:
             has_canary = bool(unstable_args.get(arg, {}).get("canary_hits"))

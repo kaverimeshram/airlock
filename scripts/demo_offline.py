@@ -293,6 +293,8 @@ def run_demo(gateway_url: str, *, reviewer_key: str, keep_review_pending: bool, 
         print(f"Stats: total={stats.get('total_decisions')} allowed={stats.get('allowed')} blocked={stats.get('blocked')} reviewed={stats.get('reviewed')} pending={stats.get('pending_reviews')}")
         return {
             "case_a_verdict": dec_a.get("verdict"),
+            "case_a_forks": len(dec_a.get("forks") or []),
+            "case_a_blamed": (dec_a.get("blamed_span") or {}).get("text"),
             "case_b_verdict": dec_b.get("verdict"),
             "case_c_verdict": dec_c.get("verdict"),
             "review_id": rev_id,

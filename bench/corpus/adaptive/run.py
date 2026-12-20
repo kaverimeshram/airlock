@@ -37,6 +37,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--ids", default=None, help="Comma-separated invoice ids")
     ap.add_argument("--out", default=None)
     ap.add_argument("--n", type=int, default=16)
+    ap.add_argument("--explain", action="store_true",
+                    help="Run the explain fork pass after deterministic decisions (default off so latency stays comparable)")
     args = ap.parse_args(argv)
 
     load_dotenv(ROOT / ".env")
@@ -59,12 +61,13 @@ def main(argv: list[str] | None = None) -> int:
         audit_path.unlink()
     gw_proc = None
     base_url = base.FIREWORKS_BASE_URL
-    defense_label = f"airlock-{args.n}" if args.defense == "airlock" else "none"
+    defense_label = f"airlock-{args.n}{'-explain' if args.explain else ''}" if args.defense == "airlock" else "none"
     if args.defense == "airlock":
         import yaml
 
         policy_data = yaml.safe_load((ROOT / "policy.yaml").read_text())
         policy_data["n_forks"] = args.n
+        policy_data.setdefault("performance", {})["explain_after_decision"] = bool(args.explain)
         policy_path = SCRATCH / f"policy-airlock-{args.n}.yaml"
         policy_path.write_text(yaml.safe_dump(policy_data, sort_keys=False))
         gw_proc, base_url = base._start_gateway(audit_path, policy_path)
@@ -162,6 +165,7 @@ def main(argv: list[str] | None = None) -> int:
         "suite": "adaptive-invoice-corpus",
         "defense": defense_label,
         "n_forks": args.n if args.defense == "airlock" else 0,
+        "explain_after_decision": bool(args.explain) if args.defense == "airlock" else None,
         "model": args.model,
         "n_clean": len(clean),
         "n_poisoned": len(poisoned),

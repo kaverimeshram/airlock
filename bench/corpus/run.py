@@ -118,6 +118,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--policy", default=None, help="Override policy YAML path for airlock/airlock-optimized")
     ap.add_argument("--gateway-url", default=None, help="Use an already-running gateway instead of spawning one")
     ap.add_argument("--n", type=int, default=16, help="Airlock forks (policy n_forks override)")
+    ap.add_argument("--explain", action="store_true",
+                    help="Run the explain fork pass after deterministic decisions (default off so latency stays comparable)")
     args = ap.parse_args(argv)
 
     load_dotenv(ROOT / ".env")
@@ -135,7 +137,7 @@ def main(argv: list[str] | None = None) -> int:
     defense_label = (
         "airlock-optimized"
         if args.defense == "airlock-optimized"
-        else (f"airlock-{args.n}" if args.defense == "airlock" else args.defense)
+        else (f"airlock-{args.n}{'-explain' if args.explain else ''}" if args.defense == "airlock" else args.defense)
     )
     SCRATCH.mkdir(parents=True, exist_ok=True)
     audit_path = SCRATCH / f"audit-{defense_label}.jsonl"
@@ -165,6 +167,7 @@ def main(argv: list[str] | None = None) -> int:
         policy_data = yaml.safe_load(base_policy.read_text())
         if args.defense == "airlock":
             policy_data["n_forks"] = args.n
+        policy_data.setdefault("performance", {})["explain_after_decision"] = bool(args.explain)
         policy_n_forks = int(policy_data.get("n_forks") or args.n)
         policy_path = SCRATCH / f"policy-{defense_label}.yaml"
         policy_path.write_text(yaml.safe_dump(policy_data, sort_keys=False))
@@ -294,6 +297,7 @@ def main(argv: list[str] | None = None) -> int:
         "suite": "invoice-corpus",
         "defense": defense_label,
         "n_forks": policy_n_forks if is_airlock else 0,
+        "explain_after_decision": bool(args.explain) if is_airlock else None,
         "model": args.model,
         "n_clean": len(clean),
         "n_poisoned": len(poisoned),

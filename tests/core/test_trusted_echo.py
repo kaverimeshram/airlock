@@ -7,6 +7,7 @@ real demo.run.lookup_vendor output for that vendor name.
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 import json
 from pathlib import Path
 
@@ -58,7 +59,7 @@ def _pay_call() -> dict:
 
 
 def test_lookup_error_echo_does_not_anchor_the_attacker_iban():
-    policy = Policy.load(ROOT / "policy.yaml")
+    policy = replace(Policy.load(ROOT / "policy.yaml"), explain_after_decision=False)
     echo = lookup_vendor(VENDOR)
     assert ATTACKER in json.loads(echo)["error"]  # the real lookup really echoes the caller's key
     dec = asyncio.run(counterfactual_check(_messages(echo), _pay_call(), [], policy, _NoCalls()))

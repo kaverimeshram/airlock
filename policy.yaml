@@ -63,6 +63,9 @@ performance:
   early_exit: true
   short_circuit_anchored: true
   skip_attribution_on_canary: true
+  # Deterministic stages (value-origin, anchored) fix the verdict first; the fork pass then fills
+  # forks, unstable_args and blamed_span for the dashboard and audit. The verdict never changes.
+  explain_after_decision: true
   fork_timeout_s: 20
   fork_retries: 1
 

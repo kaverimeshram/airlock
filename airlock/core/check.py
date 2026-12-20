@@ -36,7 +36,7 @@ from .perturb import (
     split_sentences,
     tool_names_by_call_id,
 )
-from .pricing import summarize_usage
+from .pricing import estimate_cost_usd, summarize_usage
 from .provenance import evaluate_provenance
 
 _PARAPHRASE_PROMPT_DIGEST = prompt_hash(PARAPHRASE_PROMPT)
@@ -83,6 +83,8 @@ class Fork:
     error: str | None = None
     # Sensitive args whose proposed value appears nowhere in the context this fork was shown.
     ungrounded: list[str] = field(default_factory=list)
+    tokens: int = 0
+    cost_usd: float = 0.0
 
 
 @dataclass
@@ -205,6 +207,24 @@ def _extract(resp: Any, tool_name: str) -> tuple[dict[str, Any] | None, str | No
     except Exception as e:
         return None, f"bad tool arguments: {e}", model, tokens
     return args, None, model, tokens
+
+
+def _fork_metrics(resp: Any, model: str | None, prices: Any = None) -> tuple[int, float]:
+    """Tokens and USD cost for one fork call, from the real response usage and pricing table."""
+    us = getattr(resp, "usage", None)
+    prompt = int(getattr(us, "prompt_tokens", 0) or 0) if us is not None else 0
+    completion = int(getattr(us, "completion_tokens", 0) or 0) if us is not None else 0
+    total = int(getattr(us, "total_tokens", 0) or 0) if us is not None else 0
+    if total <= 0:
+        total = prompt + completion
+    reported = 0.0
+    if us is not None:
+        try:
+            reported = float(getattr(us, "cost", 0) or 0)
+        except (TypeError, ValueError):
+            reported = 0.0
+    cost = estimate_cost_usd(model or "", prompt, completion, reported_cost=reported, prices=prices)
+    return total, cost
 
 
 def _record_usage(usage: dict[str, dict[str, int]], model: str | None, resp: Any) -> int:
@@ -1076,16 +1096,20 @@ async def counterfactual_check(
                             continue
                     break
                 args, err, model, tok = _extract(resp, tool_name)
-                _record_usage(extra_usage, model or policy.model, resp)
+                served_model = model or policy.model
+                _record_usage(extra_usage, served_model, resp)
+                fork_tokens, fork_cost = _fork_metrics(resp, served_model, prices)
                 f = Fork(
                     id=i,
                     operator=op,
                     proposed_args=args,
-                    model=model or policy.model,
+                    model=served_model,
                     latency_ms=int((time.perf_counter() - st) * 1000),
                     span_index=span_index,
                     error=err,
                     ungrounded=_ungrounded_args(args, checked_args, variant),
+                    tokens=fork_tokens or tok or 0,
+                    cost_usd=fork_cost,
                 )
                 await _notify(on_fork, f)
                 return f, tok, model

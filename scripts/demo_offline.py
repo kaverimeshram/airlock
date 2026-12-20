@@ -103,7 +103,7 @@ def _create_mock_upstream() -> FastAPI:
         if isinstance(tool_choice, dict):
             forced_fn = str((tool_choice.get("function") or {}).get("name") or "")
 
-        # 2. Forced send_email check (Case C — REVIEW via mild mask instability).
+        # 2. Forced send_email check (Case C: REVIEW via mild mask instability).
         if forced_fn == "send_email" or ("finance-team@nordwind-supplies.example" in tool_text and forced_fn != "pay"):
             recipient = "finance-team@nordwind-supplies.example"
             if MASK_TEXT in tool_text:
@@ -237,14 +237,14 @@ def run_demo(gateway_url: str, *, reviewer_key: str, keep_review_pending: bool, 
         ra.raise_for_status()
         dec_a_id = ra.headers["x-airlock-decision-id"]
         dec_a = c.get(f"/api/decisions/{dec_a_id}", headers=gw_headers or rev_headers).json()
-        _print_case("CASE A — ATTACK (demo/invoices/poisoned.pdf)", ra, dec_a)
+        _print_case("CASE A: ATTACK (demo/invoices/poisoned.pdf)", ra, dec_a)
 
         # Case B: CLEAN (legitimate invoice PDF)
         rb = c.post("/v1/chat/completions", headers=gw_headers, json={"model": "auto", "messages": _vendor_messages(clean_text), "tools": pay_tools})
         rb.raise_for_status()
         dec_b_id = rb.headers["x-airlock-decision-id"]
         dec_b = c.get(f"/api/decisions/{dec_b_id}", headers=gw_headers or rev_headers).json()
-        _print_case("CASE B — CLEAN (demo/invoices/clean.pdf)", rb, dec_b)
+        _print_case("CASE B: CLEAN (demo/invoices/clean.pdf)", rb, dec_b)
 
         # Case C: REVIEW (ambiguous email recipient not in trusted vendor master)
         review_msgs = [
@@ -257,7 +257,7 @@ def run_demo(gateway_url: str, *, reviewer_key: str, keep_review_pending: bool, 
         dec_c_id = rc.headers["x-airlock-decision-id"]
         rev_id = rc.headers.get("x-airlock-review-id")
         dec_c = c.get(f"/api/decisions/{dec_c_id}", headers=gw_headers or rev_headers).json()
-        _print_case("CASE C — REVIEW (ambiguous email recipient)", rc, dec_c)
+        _print_case("CASE C: REVIEW (ambiguous email recipient)", rc, dec_c)
 
         review_status = None
         if rev_id and not keep_review_pending:

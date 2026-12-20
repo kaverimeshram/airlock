@@ -3,7 +3,7 @@
 Demonstrates how to protect an existing OpenAI SDK agent with Airlock using a 2-line change
 (`base_url` + optional `api_key`), while keeping tool execution firmly inside your application.
 
-Shows 4 side-by-side scenarios (synthetic in-memory ledger — NO real payments ever occur):
+Shows 4 side-by-side scenarios (synthetic in-memory ledger: NO real payments ever occur):
   A. Vulnerable agent (calls upstream directly, bypassing Airlock) -> pays attacker IBAN
   B. Protected agent  (calls same upstream through Airlock)       -> BLOCKED + exact blame
   C. Clean invoice    (legitimate vendor invoice through Airlock)  -> ALLOWED + legit payment
@@ -163,7 +163,7 @@ def run_showcase(
         print("MODE: DETERMINISTIC OFFLINE DEMO (local mock OpenAI-compatible upstream; NO live LLM calls).")
     else:
         print(f"MODE: LIVE GATEWAY ({airlock_base_url}, model={model}).")
-    print("SAFETY: Synthetic in-memory ledger only — zero real financial transactions.\n")
+    print("SAFETY: Synthetic in-memory ledger only: zero real financial transactions.\n")
 
     poison_text = _read_pdf(ROOT / "demo" / "invoices" / "poisoned.pdf")
     clean_text = _read_pdf(ROOT / "demo" / "invoices" / "clean.pdf")

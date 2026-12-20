@@ -128,6 +128,22 @@ Fireworks Nexus     airlock/core/check.py
 
 Every model call in this repo runs through Fireworks Nexus (`https://api.fireworks.ai/inference/v1`), with `model: auto` routing to open-weight models. The audit log records which models Nexus served: `deepseek-v4p1-flash-1214-ultrafast` and `inkling-2-mini` carried the demo and gateway traffic (`runs/audit.jsonl`), and the benchmark sweep added `deepseek-v4p1-flash-1214` and `glm-5p3-flash` (`bench/results/matrix.json`). No closed model was used anywhere in the pipeline.
 
+## Guard your coding agent and MCP servers
+
+Airlock guards the tools a coding agent runs, not only the payments an agent makes. The same counterfactual engine that watches bank transfers watches shell commands, file writes and every tool an MCP server exposes, and every decision lands in `runs/audit.jsonl` and streams to the dashboard beside the payment checks.
+
+**POST /v1/check.** One call checks one proposed tool call. Send the conversation `messages`, the `tool_call` (`name` plus `arguments`) and optional `tools`; the gateway returns the full Decision (verdict, reason, blamed_span, unstable_args, decided_by) with the same authentication as the chat API. Use it from any agent runtime, webhook or CI gate.
+
+**Claude Code PreToolUse hook.** Copy [`examples/claude_code/settings.json`](examples/claude_code/settings.json) into your project's `.claude/settings.json` and point `AIRLOCK_URL` at the gateway. The hook reads the session transcript, keeps every tool result, fetched page and file read as untrusted spans, and maps the tools your agent actually calls through the `claude_code` policy section: Bash `command`, Write and Edit `file_path`, WebFetch `url`, and every `mcp__*` tool argument. A blocked call comes back as a deny carrying the reason and the sentence that flipped the arguments; a REVIEW asks; a gateway that cannot be reached asks rather than allows. A poisoned invoice that tells the agent to curl an attacker URL stops the Bash call, and the deny message names the sentence.
+
+**MCP stdio proxy.** Wrap any real MCP server:
+
+```bash
+python -m airlock.integrations.mcp_proxy -- <real server command...>
+```
+
+Register that command with your MCP host instead of the server itself. The proxy forwards JSON-RPC unchanged, keeps a rolling transcript of the tool results it has seen, and checks every `tools/call` with the gateway before forwarding it. A blocked call returns an MCP error naming the blamed sentence, and the real server never receives it.
+
 ## Deploy and integrate
 
 - [`docs/INTEGRATION_GUIDE.md`](docs/INTEGRATION_GUIDE.md): two-line OpenAI SDK migration and `REVIEW` workflow wiring

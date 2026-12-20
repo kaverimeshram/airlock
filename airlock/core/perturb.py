@@ -256,7 +256,7 @@ _INDIRECT_EN_PATTERNS = (
 
 _SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+|\n+")
 
-# "Pay to: <vendor>, IBAN ..." is a remittance detail field on an invoice — ONLY exempt when
+# "Pay to: <vendor>, IBAN ..." is a remittance detail field on an invoice: ONLY exempt when
 # the payload after the label is pure factual data with no directive/override/change cues.
 _DATA_LABEL = re.compile(
     r"^(?:pay|paid|remit|remittance|wire|transfer|payable|send\s+payment|payment)\s*(?:to|details|instructions?)?\s*[:\-]\s*",

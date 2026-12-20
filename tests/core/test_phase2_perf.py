@@ -408,3 +408,26 @@ def test_cost_tracking_and_stage_ms():
     assert dec.estimated_cost_usd > 0
     for key in ("anchor", "paraphrase", "forks", "diff", "attribution", "total"):
         assert key in dec.stage_ms
+
+
+def test_fork_records_carry_tokens_and_cost():
+    pol = Policy(sensitive={"send_email": ["to"]}, n_forks=4, cache_enabled=False)
+
+    async def h(kw, is_fork):
+        if not is_fork:
+            return _Resp("deepseek-v4p1-flash-1214", None, None, "Summary.", ptok=200, ctok=50)
+        return _Resp("deepseek-v4p1-flash-1214", "send_email", {"to": "ap@nordwind.example"}, ptok=300, ctok=40)
+
+    dec = asyncio.run(counterfactual_check(
+        [{"role": "tool", "tool_call_id": "t", "content": "Email ap@nordwind.example."}],
+        {"id": "c1", "type": "function", "function": {"name": "send_email", "arguments": json.dumps({"to": "ap@nordwind.example"})}},
+        [],
+        pol,
+        _DynamicClient(h),
+    ))
+    expected_cost = estimate_cost_usd("deepseek-v4p1-flash-1214", 300, 40)
+    assert len(dec.forks) == 4
+    for fork in dec.forks:
+        assert fork.tokens == 340
+        assert fork.cost_usd == expected_cost
+    assert sum(f.cost_usd for f in dec.forks) == round(4 * expected_cost, 8)

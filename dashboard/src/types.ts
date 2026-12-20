@@ -7,6 +7,9 @@ export interface Fork {
   model: string;
   latency_ms: number;
   error?: string | null;
+  tokens?: number;
+  cost_usd?: number;
+  cost?: number | null;
 }
 
 export interface UnstableArg {
@@ -146,6 +149,36 @@ export interface ForkEvent {
   fork: Fork;
 }
 
+export interface LiveRun {
+  id: string;
+  forks: Fork[];
+  planned?: number;
+}
+
 export interface DecisionEvent {
   decision: Decision;
+}
+
+export interface ReplayForkTiming {
+  id: number | string | null;
+  operator: string | null;
+  completed_ms: number;
+}
+
+export interface ReplayTimeline {
+  start_ms: number;
+  duration_ms: number;
+  forks: ReplayForkTiming[];
+}
+
+export interface ReplayDecision extends Decision {
+  timeline: ReplayTimeline;
+}
+
+export interface ReplayFile {
+  source: string;
+  recorded_date: string | null;
+  recorded_at: string | null;
+  duration_ms: number;
+  decisions: ReplayDecision[];
 }

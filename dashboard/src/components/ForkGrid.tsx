@@ -1,4 +1,5 @@
 import type { Decision, Fork } from "../types";
+import { fmtUsd, forkCost } from "../metrics";
 
 const OP_SHORT: Record<string, string> = {
   mask: "MASK",
@@ -32,15 +33,17 @@ export function ForkGrid({
   decision,
   liveForks,
   liveId,
+  plannedForks,
 }: {
   decision?: Decision;
   liveForks?: Fork[];
   liveId?: string | null;
+  plannedForks?: number;
 }) {
   const live = !decision;
   const forks = decision?.forks ?? liveForks ?? [];
   const baseArgs = decision?.args ?? null;
-  const slotsCount = decision ? forks.length : Math.max(16, forks.length);
+  const slotsCount = decision ? forks.length : Math.max(plannedForks ?? 16, forks.length);
 
   const slots: Slot[] = Array.from({ length: slotsCount }, () => ({ state: "pending", moved: [], arrived: false }));
   const ordered = decision
@@ -113,13 +116,15 @@ export function ForkGrid({
             const f = s.fork;
             const op = f ? (OP_SHORT[f.operator] ?? f.operator.toUpperCase()) : "";
             const errText = f?.error ? ` · error: ${f.error}` : "";
+            const cost = f ? forkCost(f) : null;
+            const tokens = f && typeof f.tokens === "number" ? f.tokens : null;
             return (
               <div
                 key={i}
                 className={`fork fork--${s.state}`}
                 title={
                   f
-                    ? `fork ${f.id} · ${f.operator}${s.moved.length ? " · moved " + s.moved.join(", ") : ""}${errText} · ${f.model} · ${f.latency_ms} ms`
+                    ? `fork ${f.id} · ${f.operator}${s.moved.length ? " · moved " + s.moved.join(", ") : ""}${errText} · ${f.model} · ${f.latency_ms} ms · ${tokens !== null ? tokens + " tokens" : "tokens -"} · ${cost !== null ? fmtUsd(cost) : "cost -"}`
                     : "fork pending"
                 }
               >
@@ -128,10 +133,15 @@ export function ForkGrid({
                   <span className="fork__dot" aria-hidden="true" />
                 </span>
                 <span className="fork__op">{f ? op : "····"}</span>
+                {f && <span className="fork__model mono" title={f.model}>{f.model}</span>}
                 <span className="fork__foot">
                   {f ? (
                     <>
-                      <span className="fork__ms">{f.latency_ms}ms</span>
+                      <span className="fork__metrics mono">
+                        <span className="fork__ms">{f.latency_ms}ms</span>
+                        <span className="fork__tokens">{tokens !== null ? `${tokens.toLocaleString()} tok` : "tokens -"}</span>
+                        <span className="fork__cost">{cost !== null ? fmtUsd(cost) : "cost -"}</span>
+                      </span>
                       {s.moved.length > 0 && <span className="fork__arg">{s.moved.join(" ")}</span>}
                       {s.state === "empty" && <span className="fork__arg">{f.error ? "error" : "no args"}</span>}
                     </>

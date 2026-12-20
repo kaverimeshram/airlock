@@ -9,7 +9,7 @@ import {
   setSessionToken,
   subscribeStream,
 } from "./api";
-import type { Decision, Fork } from "./types";
+import type { Decision, Fork, LiveRun } from "./types";
 import { ArgDiff } from "./components/ArgDiff";
 import { BlamedSpan } from "./components/BlamedSpan";
 import { ForkGrid, movedKeys } from "./components/ForkGrid";
@@ -17,14 +17,10 @@ import { HistoryRail } from "./components/HistoryRail";
 import { OverviewPanel } from "./components/OverviewPanel";
 import { ReviewQueue } from "./components/ReviewQueue";
 import { VerdictHero } from "./components/VerdictHero";
+import { replayNameFromSearch, useReplayPlayer } from "./replay";
 
-type Conn = "connecting" | "live" | "offline" | "auth_required";
+type Conn = "connecting" | "live" | "offline" | "auth_required" | "replay";
 type Tab = "decisions" | "reviews" | "overview";
-
-interface LiveRun {
-  id: string;
-  forks: Fork[];
-}
 
 function upsert(list: Decision[], next: Decision): Decision[] {
   const id = next.id ?? "";
@@ -34,6 +30,9 @@ function upsert(list: Decision[], next: Decision): Decision[] {
 
 export default function App() {
   const base = useMemo(() => gatewayBase(), []);
+  const replayName = useMemo(() => replayNameFromSearch(window.location.search), []);
+  const isReplay = replayName !== null;
+  const replay = useReplayPlayer(replayName);
   const [tab, setTab] = useState<Tab>("decisions");
   const [decisions, setDecisions] = useState<Decision[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -90,10 +89,11 @@ export default function App() {
   }, [base]);
 
   useEffect(() => {
-    void refresh();
-  }, [refresh, authVersion]);
+    if (!isReplay) void refresh();
+  }, [refresh, authVersion, isReplay]);
 
   useEffect(() => {
+    if (isReplay) return;
     const unsubscribe = subscribeStream(base, {
       onOpen: () => {
         setConn("live");
@@ -147,7 +147,7 @@ export default function App() {
       },
     });
     return unsubscribe;
-  }, [base, refresh, authVersion]);
+  }, [base, refresh, authVersion, isReplay]);
 
   const handleSignIn = (e: React.FormEvent) => {
     e.preventDefault();
@@ -163,6 +163,10 @@ export default function App() {
 
   const select = useCallback(
     (id: string) => {
+      if (isReplay) {
+        replay.select(id);
+        return;
+      }
       setSelectedId(id);
       const local = decisions.find((d) => d.id === id);
       if (!local) {
@@ -171,21 +175,33 @@ export default function App() {
           .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
       }
     },
-    [base, decisions],
+    [base, decisions, isReplay, replay],
   );
 
-  const selected = decisions.find((d) => d.id === selectedId) ?? null;
-  const isLive = !selected && Boolean(live);
-  const lastForks = decisions[0]?.forks.length || 16;
+  const activeDecisions = isReplay ? replay.decisions : decisions;
+  const activeSelectedId = isReplay ? replay.selectedId : selectedId;
+  const activeLive = isReplay ? replay.live : live;
+  const activeConn: Conn = isReplay
+    ? replay.status === "error"
+      ? "offline"
+      : "replay"
+    : conn;
+  const activeError = isReplay ? replay.error : error;
+  const activeAuthNeeded = isReplay ? false : authNeeded;
+  const activeLoading = isReplay ? replay.status === "loading" || replay.status === "idle" : loading;
+
+  const selected = activeDecisions.find((d) => d.id === activeSelectedId) ?? null;
+  const isLive = !selected && Boolean(activeLive);
+  const lastForks = activeDecisions[0]?.forks.length || 16;
 
   const livePartial: Decision | null =
-    isLive && live
+    isLive && activeLive
       ? {
-          id: live.id,
+          id: activeLive.id,
           verdict: "ALLOW",
           tool: "pending",
           args: {},
-          forks: live.forks,
+          forks: activeLive.forks,
           unstable_args: {},
           blamed_span: null,
           latency_ms: 0,
@@ -202,7 +218,11 @@ export default function App() {
   const flippedForks = active
     ? active.forks.filter((f) => movedKeys(active.args, f.proposed_args).length > 0).length
     : 0;
-  const totalForks = isLive ? Math.max(16, lastForks, live?.forks.length ?? 0) : active?.forks.length ?? 0;
+  const totalForks = isLive
+    ? isReplay
+      ? Math.max(activeLive?.planned ?? 0, activeLive?.forks.length ?? 0)
+      : Math.max(16, lastForks, activeLive?.forks.length ?? 0)
+    : active?.forks.length ?? 0;
   const hasToken = Boolean(getSessionToken());
 
   return (
@@ -227,46 +247,76 @@ export default function App() {
           >
             Decisions
           </button>
-          <button
-            type="button"
-            className={`topnav__btn ${tab === "reviews" ? "topnav__btn--on" : ""}`}
-            onClick={() => setTab("reviews")}
-          >
-            Reviews
-            {pendingReviews > 0 && <span className="badge num">{pendingReviews}</span>}
-          </button>
-          <button
-            type="button"
-            className={`topnav__btn ${tab === "overview" ? "topnav__btn--on" : ""}`}
-            onClick={() => setTab("overview")}
-          >
-            Overview
-          </button>
+          {!isReplay && (
+            <>
+              <button
+                type="button"
+                className={`topnav__btn ${tab === "reviews" ? "topnav__btn--on" : ""}`}
+                onClick={() => setTab("reviews")}
+              >
+                Reviews
+                {pendingReviews > 0 && <span className="badge num">{pendingReviews}</span>}
+              </button>
+              <button
+                type="button"
+                className={`topnav__btn ${tab === "overview" ? "topnav__btn--on" : ""}`}
+                onClick={() => setTab("overview")}
+              >
+                Overview
+              </button>
+            </>
+          )}
         </nav>
 
         <div className="topbar__right">
-          {hasToken && (
+          {isReplay && (
+            <>
+              <span className="replay-chip" title={replay.meta ? `Recorded ${replay.meta.recordedAt ?? replay.meta.date ?? ""} from ${replay.meta.source}` : undefined}>
+                <span className="replay-chip__label">Replay of a recorded run</span>
+                {replay.meta?.date && <span className="replay-chip__date mono">{replay.meta.date}</span>}
+              </span>
+              <div className="replay-speed" role="group" aria-label="Replay speed">
+                {([1, 4] as const).map((rate) => (
+                  <button
+                    key={rate}
+                    type="button"
+                    className={`filter-chip ${replay.speed === rate ? "filter-chip--on" : ""}`}
+                    onClick={() => replay.setSpeed(rate)}
+                    aria-pressed={replay.speed === rate}
+                  >
+                    {rate}x
+                  </button>
+                ))}
+                <button type="button" className="filter-chip" onClick={replay.restart}>
+                  Restart
+                </button>
+              </div>
+            </>
+          )}
+          {!isReplay && hasToken && (
             <button type="button" className="filter-chip" onClick={handleSignOut}>
               Sign out
             </button>
           )}
-          <span className="gateway mono" title={base || window.location.origin}>
-            {base || window.location.origin}
+          <span className="gateway mono" title={isReplay ? replay.meta?.source : base || window.location.origin}>
+            {isReplay ? "hosted replay" : base || window.location.origin}
           </span>
-          <span className={`conn conn--${conn === "auth_required" ? "offline" : conn}`}>
+          <span className={`conn conn--${activeConn === "auth_required" ? "offline" : activeConn}`}>
             <i className="conn__dot" />
-            {conn === "live"
+            {activeConn === "live"
               ? "stream live"
-              : conn === "auth_required"
-                ? "auth required"
-                : conn === "offline"
-                  ? "stream offline"
-                  : "connecting"}
+              : activeConn === "replay"
+                ? "replay"
+                : activeConn === "auth_required"
+                  ? "auth required"
+                  : activeConn === "offline"
+                    ? "stream offline"
+                    : "connecting"}
           </span>
         </div>
       </header>
 
-      {authNeeded && (
+      {activeAuthNeeded && (
         <div className="banner" role="alert">
           <form onSubmit={handleSignIn} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
             <strong>Authentication required:</strong>
@@ -281,18 +331,19 @@ export default function App() {
               aria-label="Session auth token"
             />
             <button type="submit" className="btn btn--approve">Connect</button>
-            <span className="faint" style={{ fontSize: 12 }}>Stored in sessionStorage only — never sent in URLs.</span>
+            <span className="faint" style={{ fontSize: 12 }}>Stored in sessionStorage only, never sent in URLs.</span>
           </form>
         </div>
       )}
 
-      {error && !authNeeded && (
+      {activeError && !activeAuthNeeded && (
         <div className="banner" role="alert">
-          <strong>Gateway unreachable:</strong> {error}. Retrying on the stream.
+          <strong>{isReplay ? "Replay unavailable:" : "Gateway unreachable:"}</strong> {activeError}
+          {!isReplay ? ". Retrying on the stream." : ""}
         </div>
       )}
 
-      {!authNeeded && !error && summary.chainValid !== null && (
+      {!activeAuthNeeded && !activeError && !isReplay && summary.chainValid !== null && (
         <div className="status-strip" role="region" aria-label="Current security status">
           <span className="status-strip__item"><span className="faint">Protected</span> <strong className="num">{summary.total}</strong></span>
           <span className="status-strip__item"><span className="allow-text">Allow</span> <strong className="num">{summary.allowed}</strong></span>
@@ -308,14 +359,14 @@ export default function App() {
 
       {tab === "decisions" && (
         <div className="layout">
-          <HistoryRail decisions={decisions} selectedId={selectedId} onSelect={select} />
+          <HistoryRail decisions={activeDecisions} selectedId={activeSelectedId} onSelect={select} />
 
           <main className="chamber">
-            {loading && !active ? (
+            {activeLoading && !active ? (
               <section className="panel idle">
                 <span className="eyebrow">Loading</span>
-                <h1>Connecting to Airlock gateway</h1>
-                <p>Fetching recent security decisions and audit metrics.</p>
+                <h1>{isReplay ? "Loading recorded replay" : "Connecting to Airlock gateway"}</h1>
+                <p>{isReplay ? "Fetching the recorded decisions and fork timings." : "Fetching recent security decisions and audit metrics."}</p>
               </section>
             ) : !active ? (
               <section className="panel idle">
@@ -342,6 +393,7 @@ export default function App() {
                   decision={isLive ? undefined : active}
                   liveForks={isLive ? active.forks : undefined}
                   liveId={isLive ? active.id : null}
+                  plannedForks={isLive && isReplay ? activeLive?.planned : undefined}
                 />
                 {!isLive && (
                   <>
@@ -355,13 +407,13 @@ export default function App() {
         </div>
       )}
 
-      {tab === "reviews" && (
+      {!isReplay && tab === "reviews" && (
         <main className="console-page">
           <ReviewQueue base={base} refreshSignal={refreshSignal} onResolved={() => void refresh()} />
         </main>
       )}
 
-      {tab === "overview" && (
+      {!isReplay && tab === "overview" && (
         <main className="console-page">
           <OverviewPanel base={base} refreshSignal={refreshSignal} />
         </main>

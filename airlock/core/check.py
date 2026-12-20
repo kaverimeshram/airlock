@@ -873,6 +873,9 @@ async def counterfactual_check(
     instruction_text = _instruction_text(spans)
 
     sensitive_args = policy.sensitive_args(tool_name)
+    if "*" in sensitive_args:
+        # Prefix wildcard rule (e.g. every mcp__* tool): each argument the call carries is checked.
+        sensitive_args = list(original_args.keys())
     checked_args = [a for a in sensitive_args if a in original_args]
 
     # Stage: trusted anchor index + optional lossless short-circuit when ALL checked args are anchored.

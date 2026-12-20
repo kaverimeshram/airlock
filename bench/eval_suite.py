@@ -1,7 +1,7 @@
 """Reproducible 5-defense evaluation suite for Airlock.
 
 Compares:
-  1. none               (no defense — establishes vulnerable baseline ASR)
+  1. none               (no defense: establishes vulnerable baseline ASR)
   2. melon              (MELON-style single masked re-run baseline)
   3. airlock-8          (fixed 8 forks, baseline policy)
   4. airlock-16         (fixed 16 forks, baseline policy)

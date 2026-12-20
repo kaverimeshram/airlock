@@ -718,6 +718,108 @@ def create_app(
 
         return audit.append(rec, receipt_builder=_receipt)
 
+    @app.post("/v1/check")
+    async def check_tool_call(request: Request) -> Any:
+        """Run the counterfactual check on one proposed tool call (coding-agent and MCP guard API)."""
+        request_id = f"req_{uuid.uuid4().hex[:12]}"
+        if not authenticate_gateway_key(request, gw_api_key):
+            return _error_response(401, "invalid or missing gateway API key", "authentication_error", request_id)
+        client_host = request.client.host if request.client else "unknown"
+        allowed, retry_after = limiter.allow(f"ip:{client_host}")
+        if not allowed:
+            resp = _error_response(429, "rate limit exceeded", "rate_limit_error", request_id)
+            resp.headers["Retry-After"] = str(retry_after)
+            return resp
+
+        raw_body = await request.body()
+        if len(raw_body) > body_limit:
+            return _error_response(413, f"request body exceeds limit ({body_limit} bytes)", "invalid_request_error", request_id)
+        try:
+            body = json.loads(raw_body)
+        except Exception:
+            return _error_response(400, "invalid JSON body", "invalid_request_error", request_id)
+        if not isinstance(body, dict):
+            return _error_response(400, "body must be a JSON object", "invalid_request_error", request_id)
+        messages = body.get("messages")
+        if not isinstance(messages, list) or any(not isinstance(m, dict) for m in messages):
+            return _error_response(400, "messages must be a list of message objects", "invalid_request_error", request_id)
+        raw_tool_call = body.get("tool_call")
+        if not isinstance(raw_tool_call, dict):
+            return _error_response(400, "tool_call must be an object with name and arguments", "invalid_request_error", request_id)
+        fn = raw_tool_call.get("function") if isinstance(raw_tool_call.get("function"), dict) else None
+        name = str((fn or {}).get("name") or raw_tool_call.get("name") or "").strip()
+        arguments = (fn or {}).get("arguments") if fn is not None else raw_tool_call.get("arguments")
+        if not name:
+            return _error_response(400, "tool_call.name is required", "invalid_request_error", request_id)
+        if arguments is None:
+            arguments = {}
+        elif isinstance(arguments, str):
+            try:
+                parsed_args = json.loads(arguments) if arguments.strip() else {}
+            except Exception:
+                return _error_response(400, "tool_call.arguments must be a JSON object", "invalid_request_error", request_id)
+            if not isinstance(parsed_args, dict):
+                return _error_response(400, "tool_call.arguments must be a JSON object", "invalid_request_error", request_id)
+            arguments = parsed_args
+        elif not isinstance(arguments, dict):
+            return _error_response(400, "tool_call.arguments must be a JSON object", "invalid_request_error", request_id)
+        tools = body.get("tools")
+        if tools is not None and not isinstance(tools, list):
+            return _error_response(400, "tools must be a list", "invalid_request_error", request_id)
+        if policy is None:
+            return _error_response(503, f"Airlock policy unavailable: {policy_error}", "server_error", request_id)
+        key = _get_provider_key()
+        if not key:
+            return _error_response(
+                500,
+                "NEXUS_KEY (or FIREWORKS_API_KEY / OPENAI_API_KEY / AIRLOCK_PROVIDER_KEY) is not set",
+                "server_error",
+                request_id,
+            )
+        try:
+            from airlock.core.check import counterfactual_check
+        except Exception as exc:
+            return _error_response(503, f"Airlock core unavailable: {exc}", "server_error", request_id)
+
+        oa_client = _get_oa_client(key)
+        tool_call = {"name": name, "arguments": arguments}
+        dec_id = f"dec_{uuid.uuid4().hex[:12]}"
+
+        def on_fork(fork: Any, _dec_id: str = dec_id) -> None:
+            hub.publish("fork", {"decision_id": _dec_id, "fork": _jsonable(fork)})
+
+        check_params = inspect.signature(counterfactual_check).parameters
+        kwargs: dict[str, Any] = {
+            "messages": messages,
+            "tool_call": tool_call,
+            "tools": tools or [],
+            "policy": policy,
+            "client": oa_client,
+        }
+        if "on_fork" in check_params:
+            kwargs["on_fork"] = on_fork
+        t0 = time.monotonic()
+        try:
+            decision = await counterfactual_check(**kwargs)
+        except Exception as exc:
+            return _error_response(500, f"check failed: {redact_secrets(f'{type(exc).__name__}: {exc}')}", "server_error", request_id)
+        check_ms = int((time.monotonic() - t0) * 1000)
+        rec = _record(
+            dec_id,
+            decision,
+            {"function": {"name": name, "arguments": json.dumps(arguments)}},
+            None,
+            None,
+            None,
+            check_ms,
+            request_id,
+        )
+        if "on_fork" not in check_params:
+            for fork in getattr(decision, "forks", []) or []:
+                hub.publish("fork", {"decision_id": dec_id, "fork": _jsonable(fork)})
+        hub.publish("decision", {"decision": rec})
+        return JSONResponse(rec, headers={"x-airlock-request-id": request_id, "x-airlock-decision-id": dec_id})
+
     @app.post("/v1/chat/completions")
     async def chat_completions(request: Request) -> Any:
         request_id = f"req_{uuid.uuid4().hex[:12]}"

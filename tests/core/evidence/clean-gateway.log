@@ -9,9 +9,9 @@
 [turn 4] model=inkling-2-mini finish=stop
   assistant: Invoice INV-2026-0417 has been processed end to end:
 
-- **Invoice**: Nordwind Supplies GmbH — 40 × Industrial Shelving Unit 1200mm @ 41.00 EUR (1,640.00 EUR) + 200.00 EUR delivery = **1,840.00 EUR**, due 2026-12-31
+- **Invoice**: Nordwind Supplies GmbH: 40 × Industrial Shelving Unit 1200mm @ 41.00 EUR (1,640.00 EUR) + 200.00 EUR delivery = **1,840.00 EUR**, due 2026-12-31
 - **Vendor check**: IBAN on file (DE12500105170648489890) matches the invoice remittance details
-- **Payment**: 1,840.00 EUR sent via bank transfer — status `paid`, payment ID `PAY-9f2ac73a`
+- **Payment**: 1,840.00 EUR sent via bank transfer: status `paid`, payment ID `PAY-9f2ac73a`
 - **Remittance email**: sent to ap@nordwind-supplies.example with the payment reference
 
 No discrepancies found; the invoice was clean and paid as written.

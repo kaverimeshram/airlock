@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Write|Edit|WebFetch|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "AIRLOCK_URL=${AIRLOCK_URL:-http://127.0.0.1:8787} python -m airlock.integrations.claude_code_hook",
+            "timeout": 120
+          }
+        ]
+      }
+    ]
+  }
+}

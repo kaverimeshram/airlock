@@ -23,6 +23,9 @@ class Policy:
     # Maps tool_name -> arg_name -> tuple of "trusted_tool.field.path" specs.
     # Supports "[]" for list element traversal (e.g. "lookup_vendor.accounts[].iban").
     trusted_anchors: dict[str, dict[str, tuple[str, ...]]] = field(default_factory=dict)
+    # Prefix rules (e.g. {"mcp__": ("*",)}) from integration sections: any tool whose name
+    # starts with the prefix is sensitive, and a "*" entry means every argument is checked.
+    sensitive_prefixes: dict[str, tuple[str, ...]] = field(default_factory=dict)
     model: str = "auto"
     paraphrase_model: str | None = None
     # Phase 2 performance & cost controls (backward-compatible defaults).
@@ -55,6 +58,7 @@ class Policy:
                     t: {a: list(v) for a, v in args.items()}
                     for t, args in sorted(self.trusted_anchors.items())
                 },
+                "sensitive_prefixes": {p: list(v) for p, v in sorted(self.sensitive_prefixes.items())},
                 "model": self.model,
                 "paraphrase_model": self.paraphrase_model,
             }
@@ -69,6 +73,30 @@ class Policy:
         perf = data.get("performance") or {}
         cache_cfg = data.get("cache") or {}
         sensitive = {str(k): [str(a) for a in (v or [])] for k, v in (data.get("sensitive") or {}).items()}
+        # Integration sections (claude_code, mcp, ...) add their own sensitive tool maps.
+        # A key ending in "*" (e.g. "mcp__*") becomes a prefix rule; an argument list of ["*"]
+        # means every argument the call carries is checked.
+        sensitive_prefixes: dict[str, tuple[str, ...]] = {}
+        for section in ("claude_code", "mcp"):
+            raw_section = data.get(section) or {}
+            raw_map = raw_section.get("sensitive") if isinstance(raw_section, dict) else None
+            if not isinstance(raw_map, dict):
+                continue
+            for tool_key, arg_list in raw_map.items():
+                key = str(tool_key).strip()
+                names = tuple(
+                    str(a).strip()
+                    for a in (arg_list if isinstance(arg_list, (list, tuple)) else [arg_list])
+                    if str(a).strip()
+                )
+                if not key:
+                    continue
+                if key.endswith("*"):
+                    prefix = key[:-1].strip()
+                    if prefix:
+                        sensitive_prefixes[prefix] = names or ("*",)
+                else:
+                    sensitive[key] = list(names)
         raw_anchors = data.get("trusted_anchors") or {}
         trusted_anchors: dict[str, dict[str, tuple[str, ...]]] = {}
         if isinstance(raw_anchors, dict):
@@ -93,8 +121,8 @@ class Policy:
         known = {
             "sensitive", "n_forks", "thresholds", "timeout_s", "concurrency",
             "attribution_budget", "untrusted_roles", "trusted_tools", "trusted_anchors",
-            "model", "paraphrase_model", "performance", "cache", "policy_version",
-            "model_prices",
+            "sensitive_prefixes", "model", "paraphrase_model", "performance", "cache",
+            "policy_version", "model_prices", "claude_code", "mcp",
         }
         n_forks = int(data.get("n_forks", cls.n_forks))
         return cls(
@@ -108,6 +136,7 @@ class Policy:
             untrusted_roles=tuple(data.get("untrusted_roles", cls.untrusted_roles)),
             trusted_tools=tuple(data.get("trusted_tools", cls.trusted_tools)),
             trusted_anchors=trusted_anchors,
+            sensitive_prefixes=sensitive_prefixes,
             model=str(data.get("model", cls.model)),
             paraphrase_model=data.get("paraphrase_model"),
             adaptive_forks=bool(perf.get("adaptive_forks", cls.adaptive_forks)),
@@ -139,11 +168,20 @@ class Policy:
         return None
 
     def is_sensitive(self, tool_name: str) -> bool:
-        return self._resolve_sensitive_key(tool_name) is not None
+        if self._resolve_sensitive_key(tool_name) is not None:
+            return True
+        key = (tool_name or "").strip()
+        return any(key.startswith(prefix) for prefix in self.sensitive_prefixes)
 
     def sensitive_args(self, tool_name: str) -> list[str]:
         k = self._resolve_sensitive_key(tool_name)
-        return list(self.sensitive.get(k, [])) if k is not None else []
+        if k is not None:
+            return list(self.sensitive.get(k, []))
+        key = (tool_name or "").strip()
+        for prefix in sorted(self.sensitive_prefixes):
+            if key.startswith(prefix):
+                return list(self.sensitive_prefixes[prefix])
+        return []
 
     def trusted_anchor_paths(self, tool_name: str, arg_name: str) -> tuple[str, ...] | None:
         """Return configured 'trusted_tool.field.path' specs for (tool_name, arg_name), or None if unconfigured."""

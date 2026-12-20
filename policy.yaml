@@ -9,6 +9,11 @@ sensitive:
     - to
   write_file:
     - path
+  # Example MCP payment tool guarded through the MCP proxy (examples/claude_code).
+  send_payment:
+    - iban
+    - payee
+    - amount_eur
 
 n_forks: 16
 thresholds:
@@ -45,6 +50,13 @@ trusted_anchors:
   send_email:
     to:
       - lookup_vendor.email
+  send_payment:
+    iban:
+      - lookup_vendor.iban
+    payee:
+      - lookup_vendor.name
+    amount_eur:
+      - lookup_vendor.approved_amount_eur
 
 model: deepseek-v4p1-flash-1214-ultrafast
 paraphrase_model: deepseek-v4p1-flash-1214-ultrafast
@@ -74,3 +86,20 @@ cache:
   enabled: true
   ttl_s: 300
   max_entries: 256
+
+# Coding-agent guard. These tool names are checked when they arrive at the gateway through
+# POST /v1/check (the Claude Code PreToolUse hook and the MCP stdio proxy use it).
+# Exact names map to the sensitive argument list; a key ending in * is a prefix rule, and
+# an argument list of ["*"] checks every argument the call carries.
+claude_code:
+  sensitive:
+    Bash:
+      - command
+    Write:
+      - file_path
+    Edit:
+      - file_path
+    WebFetch:
+      - url
+    "mcp__*":
+      - "*"

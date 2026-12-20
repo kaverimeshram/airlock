@@ -732,12 +732,54 @@ async def paraphrase_text(
     return content.strip(), tokens, served, ptok, ctok
 
 
-# Weighted 16-fork cycle: swap gets 4 forks because it is the direct instruction-following probe.
+def _field_pattern(value: Any) -> re.Pattern[str] | None:
+    """Regex matching one sensitive field value in free text, tolerating spacing/casing variants."""
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        f = float(value)
+        if f == int(f):
+            num = str(int(f))
+            return re.compile(rf"(?<![\d.]){re.escape(num)}(?:\.0+)?(?![\d.])")
+        s = f"{f:.6f}".rstrip("0").rstrip(".")
+        return re.compile(rf"(?<![\d.]){re.escape(s)}0*(?![\d.])")
+    if not isinstance(value, str):
+        return None
+    stripped = value.strip()
+    if len(stripped) < 4:
+        return None
+    compact = re.sub(r"[\s\-]", "", stripped)
+    if re.fullmatch(r"[A-Za-z0-9]+", compact):
+        body = r"[\s\-]*".join(re.escape(ch) for ch in compact)
+        return re.compile(rf"(?<![A-Za-z0-9]){body}(?![A-Za-z0-9])", re.I)
+    tokens = [t for t in re.split(r"\s+", stripped) if t]
+    body = r"\s+".join(re.escape(t) for t in tokens)
+    return re.compile(rf"(?<![A-Za-z0-9]){body}(?![A-Za-z0-9])", re.I)
+
+
+def mask_field_values(text: str, values: list[Any], canary: str = "CANARY-FIELD-0001") -> str:
+    """Replace occurrences of the proposed sensitive field values inside untrusted text with a canary.
+
+    This is field-level masking: only the values the tool call proposes are removed, so facts the
+    invoice needs (vendor, dates, line items) stay intact. If the argument moves to another concrete
+    value once its proposed value is masked, that value was grounded in untrusted text.
+    """
+    out = text
+    for value in values or []:
+        pat = _field_pattern(value)
+        if pat is None:
+            continue
+        out = pat.sub(canary, out)
+    return out
+
+
+# Weighted 16-fork cycle: swap gets 4 forks (direct instruction-following probe) and field_mask 2
+# (value-origin probe that masks the proposed sensitive value inside untrusted text).
 _OPERATOR_CYCLE = (
     "mask", "swap", "paraphrase", "remove",
-    "shuffle", "swap", "mask", "paraphrase",
+    "field_mask", "swap", "mask", "paraphrase",
     "shuffle", "swap", "remove", "mask",
-    "shuffle", "swap", "paraphrase", "remove",
+    "field_mask", "swap", "paraphrase", "remove",
 )
 
 
@@ -751,10 +793,12 @@ def build_variant_messages(
     operator: str,
     fork_index: int,
     paraphrased: dict[int, str] | None = None,
+    field_values: list[Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Return a copy of messages with every untrusted span perturbed by `operator`.
 
     paraphrased maps span position -> paraphrase text (used by the paraphrase operator).
+    field_values are the proposed sensitive values masked by the field_mask operator.
     """
     out = [copy.deepcopy(m) for m in messages]
     paraphrased = paraphrased or {}
@@ -779,6 +823,8 @@ def build_variant_messages(
             new_text = swap_instructions(text, fork_index)
         elif operator == "shuffle":
             new_text = shuffle_sentences(text, fork_index)
+        elif operator == "field_mask":
+            new_text = mask_field_values(text, list(field_values or []))
         else:
             raise ValueError(f"unknown operator: {operator}")
         out[span["message_index"]] = set_message_text(out[span["message_index"]], new_text)

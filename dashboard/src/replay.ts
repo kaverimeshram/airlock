@@ -26,6 +26,7 @@ export interface ReplayPlayer {
   total: number;
 }
 
+const FRAME_MS = 33;
 const INTER_DECISION_MS = 650;
 
 function upsert(list: Decision[], next: Decision): Decision[] {
@@ -127,7 +128,8 @@ export function useReplayPlayer(name: string | null): ReplayPlayer {
     if (!data || data.decisions.length === 0) return;
     const items = data.decisions;
     let cancelled = false;
-    let raf = 0;
+    // setTimeout, not requestAnimationFrame: rAF stops in hidden tabs, so a backgrounded replay froze.
+    let timer = 0;
     let idx = 0;
     let phase: "decision" | "gap" = "decision";
     let elapsed = 0;
@@ -193,13 +195,13 @@ export function useReplayPlayer(name: string | null): ReplayPlayer {
           beginDecision(idx);
         }
       }
-      raf = requestAnimationFrame(tick);
+      timer = window.setTimeout(() => tick(performance.now()), FRAME_MS);
     };
 
-    raf = requestAnimationFrame(tick);
+    timer = window.setTimeout(() => tick(performance.now()), FRAME_MS);
     return () => {
       cancelled = true;
-      cancelAnimationFrame(raf);
+      window.clearTimeout(timer);
     };
   }, [data, restartKey]);
 
